@@ -14,7 +14,7 @@ import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 
-/** Phiếu xuất bán (PhieuXuatBan) – tạo từ file doanh số POS cuối ngày. */
+/** Phiếu xuất bán – doanh số POS một ngày của một cơ sở; chi tiết theo từng dòng hóa đơn. */
 @Entity
 @Table(name = "phieu_xuat_ban")
 @Getter @Setter @NoArgsConstructor
@@ -25,6 +25,10 @@ public class SalesExport {
 
     @Column(nullable = false, unique = true, length = 30)
     private String code;
+
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "branch_id", nullable = false)
+    private Branch branch;
 
     @Column(name = "sales_date", nullable = false)
     private LocalDate salesDate;
@@ -40,6 +44,10 @@ public class SalesExport {
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "cancelled_by")
     private User cancelledBy;
+
+    /** Số hóa đơn (lượt khách) trong ngày. */
+    @Column(name = "invoice_count", nullable = false)
+    private int invoiceCount;
 
     @Column(name = "total_quantity", nullable = false)
     private int totalQuantity;

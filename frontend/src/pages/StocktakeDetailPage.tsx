@@ -92,7 +92,7 @@ export default function StocktakeDetailPage() {
   return (
     <>
       <PageHeader back="/kiem-ke" title={`Đợt kiểm kê ${s.code}`} tags={<StocktakeStatusTag status={s.status} />}
-        subtitle={`Ngày kiểm kê ${fmtDate(s.stocktakeDate)} · Lần kiểm thứ ${s.round} · Gửi bởi ${s.createdBy?.fullName ?? '—'}`}
+        subtitle={`${s.branch.name} · Ngày kiểm kê ${fmtDate(s.stocktakeDate)} · Lần kiểm thứ ${s.round} · Gửi bởi ${s.createdBy?.fullName ?? '—'}`}
         extra={canUpload && s.status !== 'COMPLETED' && (
           <Button icon={<UploadOutlined />} type={s.status === 'RECOUNT_REQUESTED' ? 'primary' : 'default'}
             onClick={() => { setCountFile(null); setDamageFile(null); setResubmit(true); }}>

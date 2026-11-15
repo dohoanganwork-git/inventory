@@ -15,9 +15,20 @@ export function setToken(t: string | null) {
 
 export const api = axios.create({ baseURL: API_BASE, timeout: 60000 });
 
+/**
+ * Cơ sở Kế toán đang chọn xem (null = tất cả cơ sở). Được tự gắn vào mọi yêu cầu GET dưới dạng tham số branchId
+ * nếu trang không tự truyền. Máy chủ bỏ qua tham số này với Quản lý, Nhân viên (luôn dùng cơ sở của tài khoản).
+ */
+let viewBranchId: string | null = null;
+export function setViewBranch(id: string | null) { viewBranchId = id; }
+
 api.interceptors.request.use((cfg) => {
   const t = getToken();
   if (t) cfg.headers.Authorization = `Bearer ${t}`;
+  if ((cfg.method ?? 'get').toLowerCase() === 'get' && viewBranchId) {
+    const params = (cfg.params ?? {}) as Record<string, unknown>;
+    if (!('branchId' in params)) cfg.params = { ...params, branchId: viewBranchId };
+  }
   return cfg;
 });
 

@@ -19,7 +19,7 @@ const PRESETS: { label: string; value: [Dayjs, Dayjs] }[] = [
   { label: 'Quý này', value: [dayjs().month(Math.floor(dayjs().month() / 3) * 3).startOf('month'), dayjs()] },
 ];
 
-function cell(col: ReportColumn, v: unknown) {
+export function cell(col: ReportColumn, v: unknown) {
   if (v === null || v === undefined || v === '') return '';
   switch (col.type) {
     case 'money': return fmtMoney(Number(v));
@@ -37,7 +37,7 @@ function cell(col: ReportColumn, v: unknown) {
 }
 
 export default function ReportsPage() {
-  const { canSeeValues } = useAuth();
+  const { canSeeValues, scopeLabel } = useAuth();
   const [params, setParams] = useSearchParams();
   const { data: types } = useFetch<{ key: string; title: string }[]>('/reports');
   const type = params.get('loai') ?? 'ton-kho';
@@ -94,7 +94,7 @@ export default function ReportsPage() {
 
   return (
     <>
-      <PageHeader title="Báo cáo thống kê" subtitle={canSeeValues ? 'Tổng hợp tồn kho, nhập – xuất – tồn, tiêu thụ, công nợ và kiểm kê. Xuất Excel hoặc PDF.' : 'Nhân viên xem số liệu số lượng; số liệu giá trị và công nợ chỉ hiển thị với Quản lý và Kế toán.'} />
+      <PageHeader title={`Báo cáo thống kê · ${scopeLabel}`} subtitle={canSeeValues ? 'Tổng hợp tồn kho, nhập – xuất – tồn, tiêu thụ, công nợ và kiểm kê. Xuất Excel hoặc PDF.' : 'Nhân viên xem số liệu số lượng; số liệu giá trị và công nợ chỉ hiển thị với Quản lý và Kế toán.'} />
       <Card className="section-card" style={{ marginBottom: 16 }}>
         <Space direction="vertical" style={{ width: '100%' }} size={12}>
           <div style={{ overflowX: 'auto' }}>

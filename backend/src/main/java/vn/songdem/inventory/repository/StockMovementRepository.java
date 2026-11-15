@@ -8,9 +8,10 @@ import java.time.LocalDate;
 import java.util.List;
 
 public interface StockMovementRepository extends JpaRepository<StockMovement, String> {
-    @Query("select m from StockMovement m left join fetch m.createdBy where m.item.id = :itemId order by m.createdAt desc")
-    List<StockMovement> findByItem(String itemId);
+    @Query("select m from StockMovement m join fetch m.branch left join fetch m.createdBy where m.item.id = :itemId " +
+           "and (:branchId is null or m.branch.id = :branchId) order by m.createdAt desc")
+    List<StockMovement> findByItem(String itemId, String branchId);
 
-    @Query("select m from StockMovement m where m.movementDate >= :from")
-    List<StockMovement> findFromDate(LocalDate from);
+    @Query("select m from StockMovement m where m.movementDate >= :from and (:branchId is null or m.branch.id = :branchId)")
+    List<StockMovement> findFromDate(LocalDate from, String branchId);
 }

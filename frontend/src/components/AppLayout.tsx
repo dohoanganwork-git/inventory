@@ -1,9 +1,10 @@
-import { Avatar, Button, Drawer, Dropdown, Grid, Layout, Menu, Space, Typography } from 'antd';
+import { Avatar, Button, Drawer, Dropdown, Grid, Layout, Menu, Select, Space, Tag, Typography } from 'antd';
 import type { MenuProps } from 'antd';
 import {
   AppstoreOutlined, BarChartOutlined, DashboardOutlined, DatabaseOutlined, DollarOutlined,
   ImportOutlined, ExportOutlined, LogoutOutlined, MenuFoldOutlined, MenuUnfoldOutlined, MenuOutlined, ShopOutlined,
   TagsOutlined, TeamOutlined, UserOutlined, WarningOutlined, AuditOutlined, KeyOutlined, ReconciliationOutlined,
+  SwapOutlined, EnvironmentOutlined,
 } from '@ant-design/icons';
 import logoWhite from '../assets/logo-longwaits-white.png';
 import { useState } from 'react';
@@ -36,7 +37,10 @@ const NAV: NavGroup[] = [
     { key: '/cong-no', label: 'Công nợ nhà cung cấp', icon: <DollarOutlined />, roles: ['MANAGER', 'ACCOUNTANT'] },
     { key: '/doi-soat-cong-no', label: 'Đối soát công nợ', icon: <ReconciliationOutlined />, roles: ['MANAGER', 'ACCOUNTANT'] },
   ] },
-  { group: 'Báo cáo', items: [{ key: '/bao-cao', label: 'Báo cáo thống kê', icon: <BarChartOutlined /> }] },
+  { group: 'Báo cáo', items: [
+    { key: '/bao-cao', label: 'Báo cáo thống kê', icon: <BarChartOutlined /> },
+    { key: '/so-sanh-co-so', label: 'So sánh 2 cơ sở', icon: <SwapOutlined />, roles: ['MANAGER', 'ACCOUNTANT'] },
+  ] },
   { group: 'Hệ thống', items: [{ key: '/nguoi-dung', label: 'Tài khoản người dùng', icon: <TeamOutlined />, roles: ['MANAGER'] }] },
 ];
 
@@ -55,7 +59,7 @@ function Brand({ collapsed }: { collapsed?: boolean }) {
 }
 
 export default function AppLayout() {
-  const { user, logout } = useAuth();
+  const { user, logout, branches, scopeBranchId, canPickBranch, setViewBranchId } = useAuth();
   const nav = useNavigate();
   const loc = useLocation();
   const screens = Grid.useBreakpoint();
@@ -109,6 +113,13 @@ export default function AppLayout() {
             onClick={() => (mobile ? setDrawer(true) : setCollapsed(!collapsed))} />
           <div className="header-title">{mobile ? 'LongWaits Kho' : 'Quản lý tồn kho & nhà cung cấp · LongWaits Jazz Club'}</div>
           <Space size={8}>
+            {canPickBranch ? (
+              <Select className="branch-picker" value={scopeBranchId ?? ''} onChange={(v) => setViewBranchId(v || null)}
+                suffixIcon={<EnvironmentOutlined />} popupMatchSelectWidth={false} aria-label="Chọn cơ sở xem dữ liệu"
+                options={[{ value: '', label: 'Tất cả cơ sở' }, ...branches.map((b) => ({ value: b.id, label: b.name }))]} />
+            ) : user?.branch ? (
+              <Tag color="blue" icon={<EnvironmentOutlined />} className="branch-tag">{user.branch.name}</Tag>
+            ) : null}
             <NotificationBell />
             <Dropdown menu={{ items: userMenu }} trigger={['click']} placement="bottomRight">
               <Button type="text" className="user-button">
@@ -124,7 +135,8 @@ export default function AppLayout() {
           </Space>
         </Header>
         <Content className="app-content">
-          <Outlet />
+          {/* Đổi cơ sở xem → dựng lại trang để tải lại dữ liệu theo cơ sở mới */}
+          <Outlet key={scopeBranchId ?? 'all'} />
         </Content>
       </Layout>
     </Layout>

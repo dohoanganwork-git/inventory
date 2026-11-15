@@ -14,7 +14,7 @@ import { fmtDate, fmtDateTime, toIso } from '../utils/format';
 import { useAuth } from '../auth/AuthContext';
 
 export default function StocktakesPage() {
-  const { hasRole } = useAuth();
+  const { hasRole, scopeBranchId, scopeLabel } = useAuth();
   const nav = useNavigate();
   const { data, loading } = useFetch<Stocktake[]>('/stocktakes');
   const [open, setOpen] = useState(false);
@@ -42,7 +42,7 @@ export default function StocktakesPage() {
 
   return (
     <>
-      <PageHeader title="Kiểm kê & đối soát tồn kho"
+      <PageHeader title={`Kiểm kê & đối soát tồn kho · ${scopeLabel}`}
         subtitle="Nhân viên tải file kiểm kê định kỳ; hệ thống so sánh với tồn sổ sách và đánh dấu chênh lệch. Tồn kho chỉ thay đổi khi Quản lý xác nhận điều chỉnh."
         extra={canUpload && <>
           <Button icon={<DownloadOutlined />} onClick={() => download('/templates/stocktake')}>Mẫu kiểm kê</Button>
@@ -64,6 +64,8 @@ export default function StocktakesPage() {
           locale={{ emptyText: 'Chưa có đợt kiểm kê nào' }}
           columns={[
             { title: 'Mã đợt', dataIndex: 'code', width: 165, render: (v) => <b>{v}</b> },
+            ...(scopeBranchId ? [] : [{ title: 'Cơ sở', dataIndex: ['branch', 'name'], width: 90 }]),
+
             { title: 'Ngày kiểm kê', dataIndex: 'stocktakeDate', width: 120, render: fmtDate },
             { title: 'Số MH kiểm', dataIndex: 'totalLines', width: 110, align: 'right' },
             { title: 'Lệch / Hỏng', width: 120, render: (_, r) => `${r.varianceLines} / ${r.damagedQty}` },

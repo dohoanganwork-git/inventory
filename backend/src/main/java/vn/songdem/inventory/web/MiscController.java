@@ -3,6 +3,7 @@ package vn.songdem.inventory.web;
 import lombok.RequiredArgsConstructor;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 import vn.songdem.inventory.report.ReportExporter;
 import vn.songdem.inventory.report.ReportService;
@@ -44,8 +45,8 @@ public class MiscController {
     }
 
     @GetMapping("/dashboard")
-    public DashboardService.DashboardDto dashboard() {
-        return dashboardService.get(currentUser.role());
+    public DashboardService.DashboardDto dashboard(@RequestParam(required = false) String branchId) {
+        return dashboardService.get(currentUser.role(), currentUser.scope(branchId));
     }
 
     // ----- Thông báo -----
@@ -84,20 +85,45 @@ public class MiscController {
     @GetMapping("/reports/{type}")
     public ReportTable report(@PathVariable String type,
                               @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
-                              @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {
-        return reportService.build(type, from, to, currentUser.role());
+                              @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
+                              @RequestParam(required = false) String branchId) {
+        return reportService.build(type, from, to, currentUser.role(), currentUser.scope(branchId));
     }
 
     @GetMapping("/reports/{type}/export")
     public ResponseEntity<byte[]> export(@PathVariable String type, @RequestParam(defaultValue = "xlsx") String format,
                                          @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
-                                         @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {
-        ReportTable t = reportService.build(type, from, to, currentUser.role());
+                                         @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
+                                         @RequestParam(required = false) String branchId) {
+        return exportTable(reportService.build(type, from, to, currentUser.role(), currentUser.scope(branchId)), type, format);
+    }
+
+    private ResponseEntity<byte[]> exportTable(ReportTable t, String type, String format) {
         String stamp = LocalDate.now().format(DateTimeFormatter.ofPattern("yyyyMMdd"));
         if ("pdf".equalsIgnoreCase(format)) {
             return Downloads.file("bao-cao-" + type + "-" + stamp + ".pdf", "application/pdf", reportExporter.toPdf(t), false);
         }
         return Downloads.file("bao-cao-" + type + "-" + stamp + ".xlsx",
                 "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", reportExporter.toExcel(t), false);
+    }
+
+    // ----- UC_27, UC_28: So sánh giữa hai cơ sở (Quản lý, Kế toán; dùng dữ liệu cả hai cơ sở) -----
+    @GetMapping("/compare/{type}")
+    @PreAuthorize("hasAnyRole('MANAGER','ACCOUNTANT')")
+    public ReportTable compare(@PathVariable String type, @RequestParam(defaultValue = "WEEK") String period,
+                               @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date,
+                               @RequestParam(required = false) String categoryId,
+                               @RequestParam(required = false) String branchId) {
+        return reportService.compare(type, period, date, categoryId, branchId);
+    }
+
+    @GetMapping("/compare/{type}/export")
+    @PreAuthorize("hasAnyRole('MANAGER','ACCOUNTANT')")
+    public ResponseEntity<byte[]> exportCompare(@PathVariable String type, @RequestParam(defaultValue = "xlsx") String format,
+                                                @RequestParam(defaultValue = "WEEK") String period,
+                                                @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date,
+                                                @RequestParam(required = false) String categoryId,
+                                                @RequestParam(required = false) String branchId) {
+        return exportTable(reportService.compare(type, period, date, categoryId, branchId), type, format);
     }
 }

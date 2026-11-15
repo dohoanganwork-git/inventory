@@ -7,6 +7,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.annotation.DirtiesContext;
+import vn.songdem.inventory.domain.Branch;
 import vn.songdem.inventory.domain.Role;
 import vn.songdem.inventory.domain.User;
 import vn.songdem.inventory.dto.CatalogDtos.*;
@@ -15,6 +16,9 @@ import vn.songdem.inventory.dto.DebtDtos.PaymentRequest;
 import vn.songdem.inventory.dto.StockDtos.*;
 import vn.songdem.inventory.dto.StocktakeDtos.DecisionRequest;
 import vn.songdem.inventory.dto.StocktakeDtos.StocktakeDto;
+import vn.songdem.inventory.report.ReportService;
+import vn.songdem.inventory.report.ReportTable;
+import vn.songdem.inventory.repository.BranchRepository;
 import vn.songdem.inventory.repository.UserRepository;
 import vn.songdem.inventory.service.*;
 import vn.songdem.inventory.util.BytesMultipartFile;
@@ -34,6 +38,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_EACH_TEST_METHOD)
 class BusinessFlowTest {
     @Autowired UserRepository userRepository;
+    @Autowired BranchRepository branchRepository;
+    @Autowired ReportService reportService;
     @Autowired PasswordEncoder encoder;
     @Autowired UserService userService;
     @Autowired CatalogService catalogService;
@@ -42,12 +48,21 @@ class BusinessFlowTest {
     @Autowired PaymentService paymentService;
     @Autowired StocktakeService stocktakeService;
 
-    User manager, staff, accountant;
+    User manager, staff, accountant, manager2, staff2;
+    Branch cs1, cs2;
     String supplierId, itemA, itemB;
     String suffix;
 
-    private User user(String name, Role role) {
+    private Branch branch(String code, String name) {
+        Branch b = new Branch();
+        b.setCode(code);
+        b.setName(name);
+        return branchRepository.save(b);
+    }
+
+    private User user(String name, Role role, Branch branch) {
         User u = new User();
+        u.setBranch(branch);
         u.setUsername(name + suffix);
         u.setFullName(name);
         u.setRole(role);
@@ -58,26 +73,48 @@ class BusinessFlowTest {
     @BeforeEach
     void setup() {
         suffix = UUID.randomUUID().toString().substring(0, 6);
-        manager = user("ql", Role.MANAGER);
-        staff = user("nv", Role.STAFF);
-        accountant = user("kt", Role.ACCOUNTANT);
+        cs1 = branch("CS1", "Cơ sở 1");
+        cs2 = branch("CS2", "Cơ sở 2");
+        manager = user("ql", Role.MANAGER, cs1);
+        staff = user("nv", Role.STAFF, cs1);
+        manager2 = user("ql2", Role.MANAGER, cs2);
+        staff2 = user("nv2", Role.STAFF, cs2);
+        accountant = user("kt", Role.ACCOUNTANT, null);
         String cat = catalogService.createCategory(new CategoryRequest("C" + suffix, "Bia", "Mô tả loại hàng"), manager).id();
         supplierId = catalogService.createSupplier(new SupplierRequest("S" + suffix, "NCC Test", null, null, null, null, null,
                 "Chuyển khoản", null, null, null, null, null), null, manager).id();
         itemA = catalogService.createItem(new ItemRequest("A" + suffix, "POSA" + suffix, "Bia A", "Chai", cat, supplierId, 5, null,
-                BigDecimal.valueOf(90000)), manager).id();
+                BigDecimal.valueOf(90000), null), manager).id();
         itemB = catalogService.createItem(new ItemRequest("B" + suffix, "POSB" + suffix, "Bia B", "Chai", cat, supplierId, 5, null,
-                BigDecimal.valueOf(80000)), manager).id();
+                BigDecimal.valueOf(80000), null), manager).id();
     }
 
     private ReceiptDto receive(String invoice, int qtyA, int qtyB) {
+        return receive(staff, invoice, qtyA, qtyB);
+    }
+
+    private ReceiptDto receive(User by, String invoice, int qtyA, int qtyB) {
         return receiptService.create(new ReceiptRequest(supplierId, invoice, LocalDate.now().minusDays(3), null, null,
                 List.of(new ReceiptLineRequest(itemA, qtyA, BigDecimal.valueOf(40000)),
-                        new ReceiptLineRequest(itemB, qtyB, BigDecimal.valueOf(30000))), null), null, staff);
+                        new ReceiptLineRequest(itemB, qtyB, BigDecimal.valueOf(30000))), null), null, by);
     }
 
     private int stock(String id) {
-        return catalogService.getItem(id, true).currentStock();
+        return stock(id, cs1);
+    }
+
+    private int stock(String id, Branch b) {
+        return catalogService.getItem(id, true, b.getId()).currentStock();
+    }
+
+    private String pos(LocalDate d, String... lines) {
+        StringBuilder sb = new StringBuilder("Mã hóa đơn,Ngày bán,Mã hàng POS,Tên hàng,Số lượng,Đơn giá\n");
+        String day = String.format("%02d/%02d/%d", d.getDayOfMonth(), d.getMonthValue(), d.getYear());
+        for (String l : lines) {
+            String[] p = l.split(":"); // hóa đơn:A|B:số lượng
+            sb.append(p[0]).append(',').append(day).append(",POS").append(p[1]).append(suffix).append(",Bia,").append(p[2]).append(",90000\n");
+        }
+        return sb.toString();
     }
 
     private BytesMultipartFile csv(String name, String content) {
@@ -106,16 +143,27 @@ class BusinessFlowTest {
     void posImportDeductsStockClampsAtZeroAndRejectsSameDate() {
         receive("HD1-" + suffix, 10, 3);
         LocalDate d = LocalDate.now().minusDays(1);
-        String file = "Mã hàng POS,Tên hàng,Số lượng,Đơn giá\nPOSA" + suffix + ",Bia A,4,90000\nPOSB" + suffix + ",Bia B,5,80000\n";
-        SalesDto s = salesService.importSales(d, csv("pos.csv", file), manager);
+        // 2 hóa đơn: HD1 mua 3A + 2B, HD2 mua 1A + 3B (dòng A của HD1 tách 2 dòng → gộp)
+        String file = pos(d, "HD1:A:2", "HD1:A:1", "HD1:B:2", "HD2:A:1", "HD2:B:3");
+        SalesDto s = salesService.importSales(csv("pos.csv", file), manager);
+        assertThat(s.salesDate()).isEqualTo(d);
+        assertThat(s.invoiceCount()).isEqualTo(2);
         assertThat(stock(itemA)).isEqualTo(6);
         assertThat(stock(itemB)).isEqualTo(0);
         assertThat(s.overQuantity()).isEqualTo(2);
-        assertThatThrownBy(() -> salesService.importSales(d, csv("pos.csv", file), manager))
+        // Cơ sở 2 không bị trừ tồn
+        assertThat(stock(itemA, cs2)).isEqualTo(0);
+        assertThatThrownBy(() -> salesService.importSales(csv("pos.csv", file), manager))
                 .isInstanceOf(ApiException.class).hasMessageContaining("đã được nhập");
+        // Mã hóa đơn đã nhập ở ngày khác → từ chối
+        assertThatThrownBy(() -> salesService.importSales(csv("pos.csv", pos(d.minusDays(1), "HD1:A:1")), manager))
+                .isInstanceOf(ApiException.class).hasMessageContaining("HD1");
         // Mã hàng không có trong danh mục
-        assertThatThrownBy(() -> salesService.importSales(d.minusDays(1), csv("pos.csv", "Mã hàng POS,Số lượng\nXYZ,1\n"), manager))
+        assertThatThrownBy(() -> salesService.importSales(csv("pos.csv", pos(d.minusDays(2), "HD9:X:1")), manager))
                 .isInstanceOf(ApiException.class).hasMessageContaining("không thuộc danh mục");
+        // Thiếu cột bắt buộc
+        assertThatThrownBy(() -> salesService.importSales(csv("pos.csv", "Mã hàng POS,Số lượng\nPOSA" + suffix + ",1\n"), manager))
+                .isInstanceOf(ApiException.class);
         // Hủy phiếu xuất hoàn lại đúng lượng đã trừ
         salesService.cancel(s.id(), "Nhập nhầm file", manager);
         assertThat(stock(itemA)).isEqualTo(10);
@@ -131,7 +179,7 @@ class BusinessFlowTest {
                 .isInstanceOf(ApiException.class).hasMessageContaining("lớn hơn số còn nợ");
         paymentService.create(new PaymentRequest(List.of(new Allocation(r.id(), BigDecimal.valueOf(100000))),
                 LocalDate.now(), "Chuyển khoản", null), evidence, accountant);
-        ReceiptDto after = receiptService.get(r.id(), true);
+        ReceiptDto after = receiptService.get(r.id(), true, null);
         assertThat(after.debtStatus()).isEqualTo("PARTIAL");
         assertThat(after.remainingAmount()).isEqualByComparingTo("330000");
         // Phiếu đã có thanh toán thì không được hủy
@@ -152,7 +200,7 @@ class BusinessFlowTest {
         StocktakeDto st = stocktakeService.create(today, csv("kk.csv", count), csv("hh.csv", damage), staff);
         assertThat(st.status()).isEqualTo("PENDING_REVIEW");
         assertThat(stock(itemA)).isEqualTo(20); // chưa thay đổi
-        var detail = stocktakeService.get(st.id());
+        var detail = stocktakeService.get(st.id(), null);
         String lineA = detail.lines().stream().filter(l -> l.item().id().equals(itemA)).findFirst().orElseThrow().id();
         String lineB = detail.lines().stream().filter(l -> l.item().id().equals(itemB)).findFirst().orElseThrow().id();
         // B: thực tế 10, sổ sách 10, hỏng 1 → lệch +1
@@ -171,12 +219,68 @@ class BusinessFlowTest {
         StocktakeDto d2 = stocktakeService.resubmit(st.id(), csv("kk2.csv", "Mã hàng,Số lượng thực tế\nB" + suffix + ",9\n"),
                 csv("hh2.csv", damage), staff);
         assertThat(d2.status()).isEqualTo("PENDING_REVIEW"); // vẫn còn hàng hỏng cần xác nhận
-        String lineB2 = stocktakeService.get(st.id()).lines().stream().filter(l -> l.item().id().equals(itemB)).findFirst().orElseThrow().id();
+        String lineB2 = stocktakeService.get(st.id(), null).lines().stream().filter(l -> l.item().id().equals(itemB)).findFirst().orElseThrow().id();
         StocktakeDto d3 = stocktakeService.decide(st.id(), new DecisionRequest(List.of(lineB2), List.of(), "Xác nhận hỏng 1 chai"), manager);
         assertThat(d3.status()).isEqualTo("COMPLETED");
         assertThat(stock(itemB)).isEqualTo(9);
         assertThatThrownBy(() -> stocktakeService.decide(st.id(), new DecisionRequest(List.of(lineB2), List.of(), "lần 2"), manager))
                 .isInstanceOf(ApiException.class).hasMessageContaining("đã được xử lý");
+    }
+
+    @Test
+    void branchDataIsIsolated() {
+        ReceiptDto r1 = receive("HDX-" + suffix, 10, 4);
+        receive(staff2, "HDY-" + suffix, 3, 7);
+        assertThat(stock(itemA, cs1)).isEqualTo(10);
+        assertThat(stock(itemA, cs2)).isEqualTo(3);
+        assertThat(catalogService.getItem(itemA, true, null).currentStock()).isEqualTo(13);
+        assertThat(r1.branch().code()).isEqualTo("CS1");
+        // Quản lý Cơ sở 2 không xem/sửa được phiếu của Cơ sở 1
+        assertThatThrownBy(() -> receiptService.get(r1.id(), true, cs2.getId())).isInstanceOf(ApiException.class);
+        assertThatThrownBy(() -> receiptService.cancel(r1.id(), "Thử hủy", manager2)).isInstanceOf(ApiException.class);
+        // Kế toán không thuộc cơ sở nào thì không lập phiếu nhập
+        assertThatThrownBy(() -> receive(accountant, "HDZ-" + suffix, 1, 1)).isInstanceOf(ApiException.class);
+        var list = receiptService.list(new ReceiptService.ReceiptFilter(cs2.getId(), null, null, null, null, null, null, null, null), true);
+        assertThat(list).hasSize(1);
+    }
+
+    @Test
+    void compareBestSellersAndPurchaseRate() {
+        receive("HDC1-" + suffix, 20, 20);
+        receive(staff2, "HDC2-" + suffix, 20, 20);
+        LocalDate d = LocalDate.now().minusDays(1);
+        // Cơ sở 1: 4 hóa đơn, A có trong 3 hóa đơn (5 chai), B trong 1 hóa đơn (5 chai)
+        salesService.importSales(csv("p1.csv", pos(d, "H1:A:1", "H2:A:2", "H3:A:2", "H4:B:5")), manager);
+        // Cơ sở 2: 2 hóa đơn, B có trong cả 2 (7 chai)
+        salesService.importSales(csv("p2.csv", pos(d, "K1:B:3", "K2:B:4", "K2:A:1")), manager2);
+
+        ReportTable best = reportService.compare("so-sanh-ban-chay", "MONTH", d, null, null);
+        var rowA = best.rows().stream().filter(r -> ((String) r.get("code")).equalsIgnoreCase("A" + suffix)).findFirst().orElseThrow();
+        var rowB = best.rows().stream().filter(r -> ((String) r.get("code")).equalsIgnoreCase("B" + suffix)).findFirst().orElseThrow();
+        assertThat(rowA.get("qty_CS1")).isEqualTo(5);
+        assertThat(rowA.get("qty_CS2")).isEqualTo(1);
+        assertThat(rowA.get("diff")).isEqualTo(4);
+        assertThat(rowA.get("rank_CS1")).isEqualTo(1); // đồng hạng với B (cùng 5)
+        assertThat(rowB.get("rank_CS1")).isEqualTo(1);
+        assertThat(rowB.get("rank_CS2")).isEqualTo(1);
+        assertThat(rowA.get("rank_CS2")).isEqualTo(2);
+
+        ReportTable rate = reportService.compare("ti-le-khach-mua", "MONTH", d, null, null);
+        var rA = rate.rows().stream().filter(r -> ((String) r.get("code")).equalsIgnoreCase("A" + suffix)).findFirst().orElseThrow();
+        assertThat(rA.get("inv_CS1")).isEqualTo(3);
+        assertThat(rA.get("rate_CS1")).isEqualTo(75.0);
+        assertThat(rA.get("rate_CS2")).isEqualTo(50.0);
+        assertThat(rate.totals().get("inv_CS1")).isEqualTo(4);
+        assertThat(rate.totals().get("inv_CS2")).isEqualTo(2);
+    }
+
+    @Test
+    void managerAndStaffMustHaveBranch() {
+        assertThatThrownBy(() -> userService.create(new vn.songdem.inventory.dto.AuthDtos.UserCreateRequest("moi" + suffix, "Người mới",
+                null, null, Role.STAFF, null, "matkhau123"), manager)).isInstanceOf(ApiException.class).hasMessageContaining("cơ sở");
+        var kt = userService.create(new vn.songdem.inventory.dto.AuthDtos.UserCreateRequest("kt2" + suffix, "Kế toán 2",
+                null, null, Role.ACCOUNTANT, cs1.getId(), "matkhau123"), manager);
+        assertThat(kt.branch()).isNull();
     }
 
     @Test

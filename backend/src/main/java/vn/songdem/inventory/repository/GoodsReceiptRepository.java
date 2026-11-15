@@ -16,12 +16,13 @@ public interface GoodsReceiptRepository extends JpaRepository<GoodsReceipt, Stri
     Optional<GoodsReceipt> findFirstBySupplierIdAndInvoiceNoIgnoreCaseAndStatus(String supplierId, String invoiceNo, DocStatus status);
     long countByCodeStartingWith(String prefix);
 
-    @Query("select r from GoodsReceipt r where r.supplier.id = :supplierId and r.status = 'ACTIVE' and r.receiptDate between :from and :to order by r.receiptDate")
+    @Query("select r from GoodsReceipt r join fetch r.branch where r.supplier.id = :supplierId and r.status = 'ACTIVE' and r.receiptDate between :from and :to order by r.receiptDate")
     List<GoodsReceipt> findActiveBySupplierInPeriod(String supplierId, LocalDate from, LocalDate to);
 
-    @Query("select r from GoodsReceipt r join fetch r.supplier where r.status = 'ACTIVE' and r.remainingAmount > 0 order by r.receiptDate")
-    List<GoodsReceipt> findOpenDebts();
+    @Query("select r from GoodsReceipt r join fetch r.supplier join fetch r.branch b where r.status = 'ACTIVE' and r.remainingAmount > 0 " +
+           "and (:branchId is null or b.id = :branchId) order by r.receiptDate")
+    List<GoodsReceipt> findOpenDebts(String branchId);
 
-    @Query("select r from GoodsReceipt r join fetch r.supplier where r.status = 'ACTIVE'")
-    List<GoodsReceipt> findAllActiveWithSupplier();
+    @Query("select r from GoodsReceipt r join fetch r.supplier join fetch r.branch b where r.status = 'ACTIVE' and (:branchId is null or b.id = :branchId)")
+    List<GoodsReceipt> findAllActiveWithSupplier(String branchId);
 }

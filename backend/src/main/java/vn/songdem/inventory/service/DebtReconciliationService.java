@@ -92,6 +92,7 @@ public class DebtReconciliationService {
         if (detail) {
             lines = d.getLines().stream().map(l -> new DebtReconLineDto(l.getId(), l.getLineNo(), l.getInvoiceNo(), l.getInvoiceDate(),
                     l.getReceipt() == null ? null : l.getReceipt().getId(), l.getReceipt() == null ? null : l.getReceipt().getCode(),
+                    l.getReceipt() == null ? null : l.getReceipt().getBranch().getCode(),
                     l.getFileAmount(), l.getFilePaid(), l.getSystemAmount(), l.getSystemPaid(), l.getResult().name(), l.getNote())).toList();
             uploads = d.getUploads().stream().map(u -> new DebtReconUploadDto(u.getId(), FileDto.of(u.getInvoiceFile()),
                     FileDto.of(u.getEvidenceFile()), UserRef.of(u.getUploadedBy()), u.getUploadedAt())).toList();

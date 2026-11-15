@@ -45,7 +45,7 @@ export default function ReceiptDetailPage() {
     <>
       <PageHeader back="/phieu-nhap" title={`Phiếu nhập ${r.code}`}
         tags={<>{active ? <DocStatusTag status={r.status} /> : <DocStatusTag status="CANCELLED" />}{canSeeValues && active && <DebtStatusTag status={r.debtStatus} overdue={r.overdue} />}</>}
-        subtitle={`${r.supplier.name} · Hóa đơn ${r.invoiceNo} · Ngày nhập ${fmtDate(r.receiptDate)}`}
+        subtitle={`${r.branch.name} · ${r.supplier.name} · Hóa đơn ${r.invoiceNo} · Ngày nhập ${fmtDate(r.receiptDate)}`}
         extra={<>
           {hasRole('ACCOUNTANT') && active && (r.remainingAmount ?? 0) > 0 && (
             <Button type="primary" icon={<DollarOutlined />} onClick={() => setPaying(true)}>Thanh toán</Button>

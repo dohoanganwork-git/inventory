@@ -40,20 +40,38 @@ public class TemplateService {
             switch (type) {
                 case "pos" -> {
                     fileName = "mau-doanh-so-pos.xlsx";
-                    Sheet sh = sheet(wb, "Doanh số", head, "Mã hàng POS", "Tên hàng", "Số lượng", "Đơn giá");
+                    Sheet sh = sheet(wb, "Doanh số", head, "Mã hóa đơn", "Ngày bán", "Mã hàng POS", "Tên hàng", "Số lượng", "Đơn giá");
+                    String today = java.time.LocalDate.now().format(java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy"));
+                    // Ví dụ 2 hóa đơn (2 lượt khách); người dùng thay bằng dữ liệu xuất từ POS
+                    String[][] sample = {{"HD-0001", "0", "2"}, {"HD-0001", "1", "1"}, {"HD-0002", "0", "1"}};
                     int r = 1;
-                    for (Item i : items) {
+                    for (String[] x : sample) {
+                        int idx = Integer.parseInt(x[1]);
+                        if (idx >= items.size()) continue;
+                        Item i = items.get(idx);
                         Row row = sh.createRow(r++);
+                        row.createCell(0).setCellValue(x[0]);
+                        row.createCell(1).setCellValue(today);
+                        row.createCell(2).setCellValue(i.getPosCode());
+                        row.createCell(3).setCellValue(i.getName());
+                        row.createCell(4).setCellValue(Integer.parseInt(x[2]));
+                        row.createCell(5).setCellValue(i.getSalePrice() == null ? 0 : i.getSalePrice().doubleValue());
+                    }
+                    Sheet codes = sheet(wb, "Danh mục mã POS", head, "Mã hàng POS", "Tên hàng", "Đơn giá");
+                    int k = 1;
+                    for (Item i : items) {
+                        Row row = codes.createRow(k++);
                         row.createCell(0).setCellValue(i.getPosCode());
                         row.createCell(1).setCellValue(i.getName());
-                        row.createCell(2).setCellStyle(input);
-                        row.createCell(3).setCellValue(i.getSalePrice() == null ? 0 : i.getSalePrice().doubleValue());
+                        row.createCell(2).setCellValue(i.getSalePrice() == null ? 0 : i.getSalePrice().doubleValue());
                     }
                     guide = new String[]{
-                            "File doanh số cuối ngày xuất từ phần mềm Sapo POS (Excel hoặc CSV).",
-                            "Cột bắt buộc: \"Mã hàng POS\" và \"Số lượng\". Cột \"Đơn giá\" (hoặc \"Thành tiền\") dùng cho báo cáo doanh thu.",
-                            "Mỗi file chỉ chứa doanh số của MỘT ngày. Ngày được chọn trên màn hình khi tải lên.",
-                            "Dòng để trống số lượng được hiểu là không bán. Mã hàng phải trùng với \"Mã POS\" đã khai báo trong danh mục."};
+                            "File doanh số cuối ngày xuất từ phần mềm POS theo từng dòng hóa đơn – mặt hàng (Excel hoặc CSV).",
+                            "Cột bắt buộc: \"Mã hóa đơn\", \"Ngày bán\" (dd/MM/yyyy), \"Mã hàng POS\", \"Số lượng\", \"Đơn giá\".",
+                            "Mỗi file chỉ chứa doanh số của MỘT ngày tại cơ sở của người nhập; ngày bán được đọc từ file.",
+                            "Mỗi mã hóa đơn là một lượt khách – dùng để tính tỉ lệ khách mua. Một hóa đơn có thể có nhiều dòng mặt hàng.",
+                            "Mã hóa đơn đã nhập trước đó tại cơ sở sẽ bị từ chối để tránh trừ tồn kho hai lần.",
+                            "Mã hàng phải trùng với \"Mã POS\" trong danh mục (xem sheet \"Danh mục mã POS\")."};
                 }
                 case "stocktake" -> {
                     fileName = "mau-kiem-ke-ton-thuc-te.xlsx";

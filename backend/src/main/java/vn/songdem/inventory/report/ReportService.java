@@ -21,6 +21,9 @@ import java.util.*;
 @RequiredArgsConstructor
 public class ReportService {
     private final ItemRepository itemRepository;
+    private final ItemStockRepository stockRepository;
+    private final BranchRepository branchRepository;
+    private final SalesExportRepository salesRepository;
     private final StockMovementRepository movementRepository;
     private final SalesExportLineRepository salesLineRepository;
     private final GoodsReceiptRepository receiptRepository;
@@ -38,25 +41,40 @@ public class ReportService {
         TYPES.put("kiem-ke", "Báo cáo kiểm kê và tỉ lệ chính xác kho");
     }
 
-    private static String period(LocalDate from, LocalDate to) {
-        return "Từ ngày " + from.format(DF) + " đến ngày " + to.format(DF);
+    public static final Map<String, String> COMPARE_TYPES = new LinkedHashMap<>();
+    static {
+        COMPARE_TYPES.put("so-sanh-ban-chay", "So sánh mặt hàng bán chạy giữa hai cơ sở");
+        COMPARE_TYPES.put("ti-le-khach-mua", "Tỉ lệ khách mua mặt hàng");
     }
 
+    private String period(LocalDate from, LocalDate to, String branchId) {
+        return "Từ ngày " + from.format(DF) + " đến ngày " + to.format(DF) + " · " + scopeLabel(branchId);
+    }
+
+    private String scopeLabel(String branchId) {
+        if (branchId == null) return "Tất cả cơ sở";
+        return branchRepository.findById(branchId).map(Branch::getName).orElse("Cơ sở");
+    }
+
+    /**
+     * UC_26 – Báo cáo theo phạm vi cơ sở.
+     * @param branchId cơ sở cần xem; null = tất cả cơ sở (chỉ Kế toán).
+     */
     @Transactional(readOnly = true)
-    public ReportTable build(String type, LocalDate from, LocalDate to, Role role) {
+    public ReportTable build(String type, LocalDate from, LocalDate to, Role role, String branchId) {
         boolean values = role != Role.STAFF;
         LocalDate t = to == null ? LocalDate.now() : to;
         LocalDate f = from == null ? t.withDayOfMonth(1) : from;
         if (t.isBefore(f)) throw ApiException.badRequest("Ngày kết thúc phải sau ngày bắt đầu");
         ReportTable table = switch (type) {
-            case "ton-kho" -> inventory(values);
-            case "nhap-xuat-ton" -> movement(f, t, values);
-            case "tieu-thu" -> consumption(f, t, values);
+            case "ton-kho" -> inventory(values, branchId);
+            case "nhap-xuat-ton" -> movement(f, t, values, branchId);
+            case "tieu-thu" -> consumption(f, t, values, branchId);
             case "cong-no" -> {
                 if (!values) throw ApiException.forbidden("Báo cáo công nợ chỉ dành cho Quản lý và Kế toán");
-                yield debts(f, t);
+                yield debts(f, t, branchId);
             }
-            case "kiem-ke" -> stocktakes(f, t);
+            case "kiem-ke" -> stocktakes(f, t, branchId);
             default -> throw ApiException.notFound("Không có loại báo cáo này");
         };
         return table;
@@ -75,8 +93,10 @@ public class ReportService {
     }
 
     // 1. Giá trị tồn kho tại thời điểm hiện tại
-    private ReportTable inventory(boolean values) {
-        List<Column> cols = new ArrayList<>(List.of(
+    private ReportTable inventory(boolean values, String branchId) {
+        List<Column> cols = new ArrayList<>();
+        if (branchId == null) cols.add(new Column("branch", "Cơ sở", "text"));
+        cols.addAll(List.of(
                 new Column("code", "Mã hàng", "text"), new Column("name", "Tên mặt hàng", "text"),
                 new Column("category", "Loại hàng", "text"), new Column("unit", "ĐVT", "text"),
                 new Column("stock", "Tồn kho", "int"), new Column("minStock", "Mốc cảnh báo", "int"),
@@ -90,30 +110,34 @@ public class ReportService {
         BigDecimal totalValue = BigDecimal.ZERO;
         Map<String, BigDecimal> byCatValue = new LinkedHashMap<>();
         Map<String, Integer> byCatQty = new LinkedHashMap<>();
-        for (Item i : itemRepository.findAllWithRefs()) {
-            if (!i.isActive() && i.getCurrentStock() == 0) continue;
+        Set<String> itemIds = new HashSet<>();
+        for (ItemStock st : stockRepository.findAllWithRefs(branchId)) {
+            Item i = st.getItem();
+            if (!i.isActive() && st.getCurrentStock() == 0) continue;
+            itemIds.add(i.getId());
             BigDecimal cost = i.getLastCost() == null ? BigDecimal.ZERO : i.getLastCost();
-            BigDecimal value = cost.multiply(BigDecimal.valueOf(i.getCurrentStock()));
+            BigDecimal value = cost.multiply(BigDecimal.valueOf(st.getCurrentStock()));
             var r = row();
+            if (branchId == null) r.put("branch", st.getBranch().getName());
             r.put("code", i.getCode());
             r.put("name", i.getName());
             r.put("category", i.getCategory().getName());
             r.put("unit", i.getUnit());
-            r.put("stock", i.getCurrentStock());
-            r.put("minStock", i.getMinStock());
-            r.put("status", statusLabel(i.stockStatus()));
+            r.put("stock", st.getCurrentStock());
+            r.put("minStock", st.getMinStock());
+            r.put("status", statusLabel(st.stockStatus()));
             if (values) {
                 r.put("cost", cost);
                 r.put("value", value);
             }
             rows.add(r);
-            totalQty += i.getCurrentStock();
+            totalQty += st.getCurrentStock();
             totalValue = totalValue.add(value);
             byCatValue.merge(i.getCategory().getName(), value, BigDecimal::add);
-            byCatQty.merge(i.getCategory().getName(), i.getCurrentStock(), Integer::sum);
+            byCatQty.merge(i.getCategory().getName(), st.getCurrentStock(), Integer::sum);
         }
         Map<String, Object> totals = row();
-        totals.put("name", "Tổng cộng (" + rows.size() + " mặt hàng)");
+        totals.put("name", "Tổng cộng (" + itemIds.size() + " mặt hàng)");
         totals.put("stock", totalQty);
         if (values) totals.put("value", totalValue);
         List<Map<String, Object>> cat = new ArrayList<>();
@@ -124,12 +148,12 @@ public class ReportService {
             if (values) m.put("value", byCatValue.get(k));
             cat.add(m);
         });
-        return new ReportTable("ton-kho", TYPES.get("ton-kho"), "Tại thời điểm " + LocalDate.now().format(DF), cols, rows, totals,
+        return new ReportTable("ton-kho", TYPES.get("ton-kho"), "Tại thời điểm " + LocalDate.now().format(DF) + " · " + scopeLabel(branchId), cols, rows, totals,
                 Map.of("byCategory", cat));
     }
 
     // 2. Nhập – xuất – tồn theo kỳ
-    private ReportTable movement(LocalDate from, LocalDate to, boolean values) {
+    private ReportTable movement(LocalDate from, LocalDate to, boolean values, String branchId) {
         List<Column> cols = new ArrayList<>(List.of(
                 new Column("code", "Mã hàng", "text"), new Column("name", "Tên mặt hàng", "text"), new Column("unit", "ĐVT", "text"),
                 new Column("opening", "Tồn đầu kỳ", "int"), new Column("in", "Nhập trong kỳ", "int"),
@@ -137,7 +161,7 @@ public class ReportService {
                 new Column("closing", "Tồn cuối kỳ", "int")));
         if (values) cols.add(new Column("closingValue", "Giá trị tồn cuối", "money"));
         Map<String, int[]> agg = new HashMap<>(); // [afterTo, in, out, adjust]
-        for (StockMovement m : movementRepository.findFromDate(from)) {
+        for (StockMovement m : movementRepository.findFromDate(from, branchId)) {
             int[] a = agg.computeIfAbsent(m.getItem().getId(), k -> new int[4]);
             int q = m.getQuantityChange();
             if (m.getMovementDate().isAfter(to)) { a[0] += q; continue; }
@@ -151,9 +175,10 @@ public class ReportService {
         List<Map<String, Object>> rows = new ArrayList<>();
         int tOpen = 0, tIn = 0, tOut = 0, tAdj = 0, tClose = 0;
         BigDecimal tValue = BigDecimal.ZERO;
+        Map<String, Integer> current = currentStock(branchId);
         for (Item i : itemRepository.findAllWithRefs()) {
             int[] a = agg.getOrDefault(i.getId(), new int[4]);
-            int closing = i.getCurrentStock() - a[0];
+            int closing = current.getOrDefault(i.getId(), 0) - a[0];
             int opening = closing - a[1] + a[2] - a[3];
             if (!i.isActive() && opening == 0 && closing == 0 && a[1] == 0 && a[2] == 0) continue;
             BigDecimal cost = i.getLastCost() == null ? BigDecimal.ZERO : i.getLastCost();
@@ -182,12 +207,12 @@ public class ReportService {
         totals.put("adjust", tAdj);
         totals.put("closing", tClose);
         if (values) totals.put("closingValue", tValue);
-        return new ReportTable("nhap-xuat-ton", TYPES.get("nhap-xuat-ton"), period(from, to) + " · Tồn cuối = Tồn đầu + Nhập − Xuất + Điều chỉnh",
+        return new ReportTable("nhap-xuat-ton", TYPES.get("nhap-xuat-ton"), period(from, to, branchId) + " · Tồn cuối = Tồn đầu + Nhập − Xuất + Điều chỉnh",
                 cols, rows, totals, Map.of());
     }
 
     // 3. Tiêu thụ theo doanh số POS
-    private ReportTable consumption(LocalDate from, LocalDate to, boolean values) {
+    private ReportTable consumption(LocalDate from, LocalDate to, boolean values, String branchId) {
         List<Column> cols = new ArrayList<>(List.of(
                 new Column("rank", "Hạng", "int"), new Column("code", "Mã hàng", "text"), new Column("name", "Tên mặt hàng", "text"),
                 new Column("category", "Loại hàng", "text"), new Column("unit", "ĐVT", "text"),
@@ -203,7 +228,7 @@ public class ReportService {
         Map<LocalDate, BigDecimal> dailyRev = new TreeMap<>();
         Map<String, Integer> byCat = new LinkedHashMap<>();
         Map<String, BigDecimal> byCatRev = new LinkedHashMap<>();
-        for (SalesExportLine l : salesLineRepository.findActiveInPeriod(from, to)) {
+        for (SalesExportLine l : salesLineRepository.findActiveInPeriod(from, to, branchId)) {
             Agg a = map.computeIfAbsent(l.getItem().getId(), k -> new Agg(l.getItem(), new int[1], new BigDecimal[]{BigDecimal.ZERO}, new HashSet<>()));
             BigDecimal rev = l.getUnitPrice().multiply(BigDecimal.valueOf(l.getQuantity()));
             a.qty()[0] += l.getQuantity();
@@ -239,12 +264,13 @@ public class ReportService {
         }
         // Mặt hàng không bán được trong kỳ (giúp Ban lãnh đạo nhận diện hàng khó bán)
         List<Map<String, Object>> unsold = new ArrayList<>();
+        Map<String, Integer> current = currentStock(branchId);
         for (Item i : itemRepository.findAllWithRefs()) {
             if (i.isActive() && !map.containsKey(i.getId())) {
                 var m = row();
                 m.put("code", i.getCode());
                 m.put("name", i.getName());
-                m.put("stock", i.getCurrentStock());
+                m.put("stock", current.getOrDefault(i.getId(), 0));
                 unsold.add(m);
             }
         }
@@ -273,11 +299,11 @@ public class ReportService {
         extra.put("daily", daily);
         extra.put("byCategory", cat);
         extra.put("unsold", unsold);
-        return new ReportTable("tieu-thu", TYPES.get("tieu-thu"), period(from, to) + " · Theo dữ liệu doanh số POS", cols, rows, totals, extra);
+        return new ReportTable("tieu-thu", TYPES.get("tieu-thu"), period(from, to, branchId) + " · Theo dữ liệu doanh số POS", cols, rows, totals, extra);
     }
 
     // 4. Công nợ theo nhà cung cấp
-    private ReportTable debts(LocalDate from, LocalDate to) {
+    private ReportTable debts(LocalDate from, LocalDate to, String branchId) {
         List<Column> cols = List.of(
                 new Column("code", "Mã NCC", "text"), new Column("name", "Nhà cung cấp", "text"),
                 new Column("opening", "Nợ đầu kỳ", "money"), new Column("purchased", "Phát sinh nhập", "money"),
@@ -286,7 +312,7 @@ public class ReportService {
         record Agg(Supplier s, BigDecimal[] v, int[] n) {}
         Map<String, Agg> map = new LinkedHashMap<>();
         LocalDate today = LocalDate.now();
-        for (GoodsReceipt r : receiptRepository.findAllActiveWithSupplier()) {
+        for (GoodsReceipt r : receiptRepository.findAllActiveWithSupplier(branchId)) {
             if (r.getReceiptDate().isAfter(to)) continue;
             Agg a = map.computeIfAbsent(r.getSupplier().getId(), k -> new Agg(r.getSupplier(),
                     new BigDecimal[]{BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO}, new int[1]));
@@ -296,7 +322,7 @@ public class ReportService {
                 a.v()[3] = a.v()[3].add(r.getRemainingAmount());
             }
         }
-        for (Payment p : paymentRepository.findActiveInPeriod(LocalDate.of(2000, 1, 1), to)) {
+        for (Payment p : paymentRepository.findActiveInPeriod(LocalDate.of(2000, 1, 1), to, branchId)) {
             Agg a = map.get(p.getReceipt().getSupplier().getId());
             if (a == null || p.getReceipt().getReceiptDate().isAfter(to)) continue;
             if (p.getPaidAt().isBefore(from)) a.v()[0] = a.v()[0].subtract(p.getAmount());
@@ -329,22 +355,24 @@ public class ReportService {
         totals.put("closing", tClose);
         totals.put("receipts", tN);
         totals.put("overdue", tOver);
-        return new ReportTable("cong-no", TYPES.get("cong-no"), period(from, to) + " · Nợ cuối = Nợ đầu + Phát sinh − Đã thanh toán",
+        return new ReportTable("cong-no", TYPES.get("cong-no"), period(from, to, branchId) + " · Nợ cuối = Nợ đầu + Phát sinh − Đã thanh toán",
                 cols, rows, totals, Map.of());
     }
 
     // 5. Kiểm kê và tỉ lệ chính xác kho
-    private ReportTable stocktakes(LocalDate from, LocalDate to) {
-        List<Column> cols = List.of(
+    private ReportTable stocktakes(LocalDate from, LocalDate to, String branchId) {
+        List<Column> cols = new ArrayList<>();
+        if (branchId == null) cols.add(new Column("branch", "Cơ sở", "text"));
+        cols.addAll(List.of(
                 new Column("code", "Mã đợt", "text"), new Column("date", "Ngày kiểm kê", "date"),
                 new Column("status", "Trạng thái", "text"), new Column("total", "Số MH kiểm", "int"),
                 new Column("matched", "Số MH khớp", "int"), new Column("variance", "Số MH lệch", "int"),
                 new Column("accuracy", "Tỉ lệ chính xác", "percent"), new Column("surplus", "Tổng thừa", "int"),
                 new Column("shortage", "Tổng thiếu", "int"), new Column("damaged", "Hỏng/hủy", "int"),
-                new Column("rounds", "Số lần kiểm", "int"));
+                new Column("rounds", "Số lần kiểm", "int")));
         List<Map<String, Object>> rows = new ArrayList<>();
         int tTotal = 0, tMatched = 0, tVar = 0, tSur = 0, tSho = 0, tDam = 0;
-        List<Stocktake> list = new ArrayList<>(stocktakeRepository.findInPeriod(from, to));
+        List<Stocktake> list = new ArrayList<>(stocktakeRepository.findInPeriod(from, to, branchId));
         list.sort(Comparator.comparing(Stocktake::getStocktakeDate));
         for (Stocktake s : list) {
             int surplus = 0, shortage = 0, damaged = 0, variance = 0;
@@ -355,6 +383,7 @@ public class ReportService {
                 damaged += l.getDamagedQty();
             }
             var r = row();
+            if (branchId == null) r.put("branch", s.getBranch().getName());
             r.put("code", s.getCode());
             r.put("date", s.getStocktakeDate().toString());
             r.put("status", StocktakeService.statusLabel(s.getStatus()));
@@ -380,7 +409,270 @@ public class ReportService {
         totals.put("surplus", tSur);
         totals.put("shortage", tSho);
         totals.put("damaged", tDam);
-        return new ReportTable("kiem-ke", TYPES.get("kiem-ke"), period(from, to) + " · Tỉ lệ chính xác = số mặt hàng khớp ở lần đếm đầu / tổng số mặt hàng kiểm",
+        return new ReportTable("kiem-ke", TYPES.get("kiem-ke"), period(from, to, branchId) + " · Tỉ lệ chính xác = số mặt hàng khớp ở lần đếm đầu / tổng số mặt hàng kiểm",
                 cols, rows, totals, Map.of());
+    }
+
+    /** Tồn hiện tại theo mặt hàng trong phạm vi (cộng các cơ sở khi branchId = null). */
+    private Map<String, Integer> currentStock(String branchId) {
+        Map<String, Integer> m = new HashMap<>();
+        for (ItemStock st : stockRepository.findAllWithRefs(branchId)) {
+            m.merge(st.getItem().getId(), st.getCurrentStock(), Integer::sum);
+        }
+        return m;
+    }
+
+    // ===================== UC_27, UC_28 – So sánh giữa hai cơ sở =====================
+
+    /** Kỳ so sánh: tuần (thứ Hai – Chủ nhật) hoặc tháng chứa ngày được chọn. */
+    public record Period(String type, LocalDate from, LocalDate to, String label) {
+        public static Period of(String type, LocalDate anchor) {
+            LocalDate a = anchor == null ? LocalDate.now() : anchor;
+            if ("MONTH".equalsIgnoreCase(type)) {
+                LocalDate f = a.withDayOfMonth(1);
+                return new Period("MONTH", f, a.withDayOfMonth(a.lengthOfMonth()),
+                        "Tháng " + a.getMonthValue() + "/" + a.getYear());
+            }
+            LocalDate f = a.minusDays(a.getDayOfWeek().getValue() - 1L);
+            LocalDate t = f.plusDays(6);
+            int week = a.get(java.time.temporal.IsoFields.WEEK_OF_WEEK_BASED_YEAR);
+            return new Period("WEEK", f, t, "Tuần " + week + " (" + f.format(DF) + " – " + t.format(DF) + ")");
+        }
+    }
+
+    /** Thông tin dữ liệu của từng cơ sở trong kỳ, dùng để cảnh báo kỳ chưa đủ dữ liệu. */
+    private Map<String, Object> coverage(Branch b, Period p, int invoices) {
+        LocalDate today = LocalDate.now();
+        Set<LocalDate> imported = new TreeSet<>(salesRepository.findImportedDates(b.getId(), p.from(), p.to()));
+        // Ngày cần có doanh số: từ đầu kỳ đến hôm qua (hôm nay chỉ tính nếu đã nhập).
+        LocalDate lastExpected = p.to().isBefore(today) ? p.to() : today.minusDays(1);
+        List<String> missing = new ArrayList<>();
+        int expected = 0;
+        for (LocalDate d = p.from(); !d.isAfter(lastExpected); d = d.plusDays(1)) {
+            expected++;
+            if (!imported.contains(d)) missing.add(d.format(DF));
+        }
+        var m = row();
+        m.put("id", b.getId());
+        m.put("code", b.getCode());
+        m.put("name", b.getName());
+        m.put("importedDays", imported.size());
+        m.put("expectedDays", Math.max(expected, imported.size()));
+        m.put("periodDays", (int) (p.to().toEpochDay() - p.from().toEpochDay() + 1));
+        m.put("missingDates", missing);
+        m.put("invoiceCount", invoices);
+        return m;
+    }
+
+    private List<String> coverageWarnings(List<Map<String, Object>> cov) {
+        List<String> w = new ArrayList<>();
+        for (var c : cov) {
+            @SuppressWarnings("unchecked") List<String> missing = (List<String>) c.get("missingDates");
+            if ((int) c.get("importedDays") == 0) {
+                w.add(c.get("name") + " chưa có doanh số POS nào trong kỳ.");
+            } else if (!missing.isEmpty()) {
+                w.add(c.get("name") + " thiếu doanh số " + missing.size() + " ngày (" + String.join(", ",
+                        missing.size() > 6 ? missing.subList(0, 6) : missing) + (missing.size() > 6 ? ", …" : "")
+                        + "). Báo cáo chỉ tính " + c.get("importedDays") + " ngày đã nhập.");
+            }
+        }
+        return w;
+    }
+
+    private static boolean inCategory(Item i, String categoryId) {
+        return categoryId == null || categoryId.isBlank() || i.getCategory().getId().equals(categoryId);
+    }
+
+    /** Xếp hạng đồng hạng: các mặt hàng cùng số lượng có cùng thứ hạng (1, 1, 3…); số lượng 0 không xếp hạng. */
+    private static Map<String, Integer> rank(Map<String, Integer> qty) {
+        List<Map.Entry<String, Integer>> list = qty.entrySet().stream().filter(e -> e.getValue() > 0)
+                .sorted(Map.Entry.<String, Integer>comparingByValue().reversed()).toList();
+        Map<String, Integer> out = new HashMap<>();
+        int pos = 0, rank = 0, prev = -1;
+        for (var e : list) {
+            pos++;
+            if (e.getValue() != prev) { rank = pos; prev = e.getValue(); }
+            out.put(e.getKey(), rank);
+        }
+        return out;
+    }
+
+    /**
+     * @param periodType WEEK | MONTH
+     * @param anchor ngày bất kỳ trong kỳ
+     * @param branchId chỉ áp dụng cho tỉ lệ khách mua (null = cả hai cơ sở)
+     */
+    @Transactional(readOnly = true)
+    public ReportTable compare(String type, String periodType, LocalDate anchor, String categoryId, String branchId) {
+        Period p = Period.of(periodType, anchor);
+        if (p.from().isAfter(LocalDate.now())) throw ApiException.badRequest("Kỳ so sánh chưa bắt đầu");
+        List<Branch> branches = branchRepository.findByActiveTrueOrderByCodeAsc();
+        return switch (type) {
+            case "so-sanh-ban-chay" -> bestSellers(p, categoryId, branches);
+            case "ti-le-khach-mua" -> {
+                List<Branch> chosen = branchId == null || branchId.isBlank() ? branches
+                        : branches.stream().filter(b -> b.getId().equals(branchId)).toList();
+                if (chosen.isEmpty()) throw ApiException.badRequest("Cơ sở không hợp lệ");
+                yield purchaseRate(p, categoryId, chosen);
+            }
+            default -> throw ApiException.notFound("Không có loại báo cáo này");
+        };
+    }
+
+    private record SalesAgg(Map<String, Map<String, Integer>> qty, Map<String, Map<String, Set<String>>> invoicesByItem,
+                            Map<String, Set<String>> invoices, Map<String, Item> items) {}
+
+    private SalesAgg aggregate(Period p, String categoryId) {
+        Map<String, Map<String, Integer>> qty = new HashMap<>();
+        Map<String, Map<String, Set<String>>> byItem = new HashMap<>();
+        Map<String, Set<String>> invoices = new HashMap<>();
+        Map<String, Item> items = new HashMap<>();
+        for (SalesExportLine l : salesLineRepository.findActiveInPeriod(p.from(), p.to(), null)) {
+            String b = l.getSalesExport().getBranch().getId();
+            String inv = l.getInvoiceCode() == null ? l.getSalesExport().getId() : l.getInvoiceCode();
+            // Tổng số hóa đơn (lượt khách) tính trên mọi mặt hàng, không phụ thuộc bộ lọc loại hàng.
+            invoices.computeIfAbsent(b, k -> new HashSet<>()).add(inv);
+            if (!inCategory(l.getItem(), categoryId)) continue;
+            items.put(l.getItem().getId(), l.getItem());
+            qty.computeIfAbsent(b, k -> new HashMap<>()).merge(l.getItem().getId(), l.getQuantity(), Integer::sum);
+            byItem.computeIfAbsent(b, k -> new HashMap<>()).computeIfAbsent(l.getItem().getId(), k -> new HashSet<>()).add(inv);
+        }
+        return new SalesAgg(qty, byItem, invoices, items);
+    }
+
+    // UC_27
+    private ReportTable bestSellers(Period p, String categoryId, List<Branch> branches) {
+        SalesAgg agg = aggregate(p, categoryId);
+        List<Map<String, Object>> cov = new ArrayList<>();
+        for (Branch b : branches) cov.add(coverage(b, p, agg.invoices().getOrDefault(b.getId(), Set.of()).size()));
+        List<Column> cols = new ArrayList<>(List.of(new Column("code", "Mã hàng", "text"), new Column("name", "Tên mặt hàng", "text"),
+                new Column("category", "Loại hàng", "text"), new Column("unit", "ĐVT", "text")));
+        Map<String, Map<String, Integer>> ranks = new HashMap<>();
+        for (Branch b : branches) {
+            cols.add(new Column("qty_" + b.getCode(), "SL bán " + b.getName(), "int"));
+            cols.add(new Column("rank_" + b.getCode(), "Hạng " + b.getName(), "int"));
+            ranks.put(b.getId(), rank(agg.qty().getOrDefault(b.getId(), Map.of())));
+        }
+        boolean two = branches.size() == 2;
+        if (two) cols.add(new Column("diff", "Chênh lệch (" + branches.get(0).getName() + " − " + branches.get(1).getName() + ")", "int"));
+        cols.add(new Column("total", "Tổng SL", "int"));
+
+        List<Map<String, Object>> rows = new ArrayList<>();
+        Map<String, Integer> totalQty = new LinkedHashMap<>();
+        for (Item i : agg.items().values()) {
+            var r = row();
+            r.put("code", i.getCode());
+            r.put("name", i.getName());
+            r.put("category", i.getCategory().getName());
+            r.put("unit", i.getUnit());
+            int total = 0;
+            for (Branch b : branches) {
+                int q = agg.qty().getOrDefault(b.getId(), Map.of()).getOrDefault(i.getId(), 0);
+                r.put("qty_" + b.getCode(), q);
+                r.put("rank_" + b.getCode(), ranks.get(b.getId()).get(i.getId()));
+                totalQty.merge(b.getCode(), q, Integer::sum);
+                total += q;
+            }
+            if (two) r.put("diff", (int) r.get("qty_" + branches.get(0).getCode()) - (int) r.get("qty_" + branches.get(1).getCode()));
+            r.put("total", total);
+            rows.add(r);
+        }
+        rows.sort(Comparator.comparing((Map<String, Object> r) -> (int) r.get("total")).reversed()
+                .thenComparing(r -> (String) r.get("name")));
+        Map<String, Object> totals = row();
+        totals.put("name", "Tổng cộng (" + rows.size() + " mặt hàng)");
+        int grand = 0;
+        for (Branch b : branches) {
+            totals.put("qty_" + b.getCode(), totalQty.getOrDefault(b.getCode(), 0));
+            grand += totalQty.getOrDefault(b.getCode(), 0);
+        }
+        if (two) totals.put("diff", totalQty.getOrDefault(branches.get(0).getCode(), 0) - totalQty.getOrDefault(branches.get(1).getCode(), 0));
+        totals.put("total", grand);
+
+        // Bảng xếp hạng riêng của từng cơ sở
+        Map<String, Object> rankings = new LinkedHashMap<>();
+        for (Branch b : branches) {
+            Map<String, Integer> q = agg.qty().getOrDefault(b.getId(), Map.of());
+            Map<String, Integer> rk = ranks.get(b.getId());
+            List<Map<String, Object>> list = new ArrayList<>();
+            q.entrySet().stream().filter(e -> e.getValue() > 0)
+                    .sorted(Map.Entry.<String, Integer>comparingByValue().reversed()
+                            .thenComparing(e -> agg.items().get(e.getKey()).getName()))
+                    .forEach(e -> {
+                        Item i = agg.items().get(e.getKey());
+                        var m = row();
+                        m.put("rank", rk.get(e.getKey()));
+                        m.put("code", i.getCode());
+                        m.put("name", i.getName());
+                        m.put("unit", i.getUnit());
+                        m.put("quantity", e.getValue());
+                        list.add(m);
+                    });
+            rankings.put(b.getCode(), list);
+        }
+        Map<String, Object> extra = new LinkedHashMap<>();
+        extra.put("period", Map.of("type", p.type(), "from", p.from().toString(), "to", p.to().toString(), "label", p.label()));
+        extra.put("branches", cov);
+        extra.put("warnings", coverageWarnings(cov));
+        extra.put("rankings", rankings);
+        extra.put("noData", rows.isEmpty());
+        return new ReportTable("so-sanh-ban-chay", COMPARE_TYPES.get("so-sanh-ban-chay"),
+                p.label() + " · Xếp hạng theo số lượng bán từ doanh số POS đã nhập", cols, rows, totals, extra);
+    }
+
+    // UC_28
+    private ReportTable purchaseRate(Period p, String categoryId, List<Branch> branches) {
+        SalesAgg agg = aggregate(p, categoryId);
+        List<Map<String, Object>> cov = new ArrayList<>();
+        for (Branch b : branches) cov.add(coverage(b, p, agg.invoices().getOrDefault(b.getId(), Set.of()).size()));
+        List<Column> cols = new ArrayList<>(List.of(new Column("code", "Mã hàng", "text"), new Column("name", "Tên mặt hàng", "text"),
+                new Column("category", "Loại hàng", "text")));
+        for (Branch b : branches) {
+            cols.add(new Column("inv_" + b.getCode(), "Số HĐ có mặt hàng – " + b.getName(), "int"));
+            cols.add(new Column("rate_" + b.getCode(), "Tỉ lệ khách mua – " + b.getName(), "percent"));
+        }
+        boolean two = branches.size() == 2;
+        if (two) cols.add(new Column("rateDiff", "Chênh lệch tỉ lệ (điểm %)", "percent"));
+
+        List<Map<String, Object>> rows = new ArrayList<>();
+        for (Item i : itemRepository.findAllWithRefs()) {
+            if (!inCategory(i, categoryId)) continue;
+            if (!i.isActive() && !agg.items().containsKey(i.getId())) continue;
+            var r = row();
+            r.put("code", i.getCode());
+            r.put("name", i.getName());
+            r.put("category", i.getCategory().getName());
+            for (Branch b : branches) {
+                int total = agg.invoices().getOrDefault(b.getId(), Set.of()).size();
+                int withItem = agg.invoicesByItem().getOrDefault(b.getId(), Map.of()).getOrDefault(i.getId(), Set.of()).size();
+                r.put("inv_" + b.getCode(), withItem);
+                r.put("rate_" + b.getCode(), total == 0 ? null : Math.round(1000.0 * withItem / total) / 10.0);
+            }
+            if (two) {
+                Object a = r.get("rate_" + branches.get(0).getCode()), c = r.get("rate_" + branches.get(1).getCode());
+                r.put("rateDiff", a == null || c == null ? null : Math.round(((double) a - (double) c) * 10) / 10.0);
+            }
+            rows.add(r);
+        }
+        String sortKey = "rate_" + branches.get(0).getCode();
+        rows.sort(Comparator.comparing((Map<String, Object> r) -> r.get(sortKey) == null ? -1.0 : (double) r.get(sortKey)).reversed()
+                .thenComparing(r -> (String) r.get("name")));
+        Map<String, Object> totals = row();
+        totals.put("name", "Tổng số hóa đơn (lượt khách)");
+        for (Branch b : branches) totals.put("inv_" + b.getCode(), agg.invoices().getOrDefault(b.getId(), Set.of()).size());
+
+        List<String> warnings = new ArrayList<>(coverageWarnings(cov));
+        for (var c : cov) {
+            if ((int) c.get("invoiceCount") == 0 && (int) c.get("importedDays") > 0) {
+                warnings.add(c.get("name") + " chưa có hóa đơn nào trong kỳ, không tính tỉ lệ.");
+            }
+        }
+        Map<String, Object> extra = new LinkedHashMap<>();
+        extra.put("period", Map.of("type", p.type(), "from", p.from().toString(), "to", p.to().toString(), "label", p.label()));
+        extra.put("branches", cov);
+        extra.put("warnings", warnings);
+        extra.put("noData", cov.stream().allMatch(c -> (int) c.get("invoiceCount") == 0));
+        return new ReportTable("ti-le-khach-mua", COMPARE_TYPES.get("ti-le-khach-mua"),
+                p.label() + " · Tỉ lệ khách mua = số hóa đơn có mặt hàng ÷ tổng số hóa đơn của cơ sở × 100%", cols, rows, totals, extra);
     }
 }

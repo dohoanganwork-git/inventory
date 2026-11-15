@@ -8,7 +8,7 @@ import org.hibernate.annotations.UuidGenerator;
 
 import java.math.BigDecimal;
 
-/** Chi tiết phiếu xuất bán. */
+/** Dòng doanh số POS: một mặt hàng trong một hóa đơn. */
 @Entity
 @Table(name = "chi_tiet_phieu_xuat")
 @Getter @Setter @NoArgsConstructor
@@ -24,6 +24,10 @@ public class SalesExportLine {
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "item_id", nullable = false)
     private Item item;
+
+    /** Mã hóa đơn POS – mỗi hóa đơn là một lượt khách. */
+    @Column(name = "invoice_code", length = 50)
+    private String invoiceCode;
 
     @Column(name = "line_no")
     private int lineNo;

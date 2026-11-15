@@ -30,9 +30,9 @@ public class PaymentService {
 
     /** Tổng hợp công nợ theo nhà cung cấp. */
     @Transactional(readOnly = true)
-    public List<SupplierDebtDto> summary() {
+    public List<SupplierDebtDto> summary(String branchId) {
         Map<String, List<GoodsReceipt>> bySupplier = new LinkedHashMap<>();
-        for (GoodsReceipt r : receiptRepository.findAllActiveWithSupplier()) {
+        for (GoodsReceipt r : receiptRepository.findAllActiveWithSupplier(branchId)) {
             bySupplier.computeIfAbsent(r.getSupplier().getId(), k -> new ArrayList<>()).add(r);
         }
         LocalDate today = LocalDate.now();
@@ -162,8 +162,8 @@ public class PaymentService {
     }
 
     @Transactional(readOnly = true)
-    public List<PaymentDto> list(LocalDate from, LocalDate to) {
-        return paymentRepository.findActiveInPeriod(from == null ? LocalDate.of(2000, 1, 1) : from, to == null ? LocalDate.now() : to)
+    public List<PaymentDto> list(LocalDate from, LocalDate to, String branchId) {
+        return paymentRepository.findActiveInPeriod(from == null ? LocalDate.of(2000, 1, 1) : from, to == null ? LocalDate.now() : to, branchId)
                 .stream().map(receiptService::paymentDto).toList();
     }
 }

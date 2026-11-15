@@ -27,15 +27,16 @@ public class DebtController {
 
     @GetMapping("/debts/summary")
     @PreAuthorize("hasAnyRole('MANAGER','ACCOUNTANT')")
-    public List<SupplierDebtDto> summary() {
-        return paymentService.summary();
+    public List<SupplierDebtDto> summary(@RequestParam(required = false) String branchId) {
+        return paymentService.summary(currentUser.scope(branchId));
     }
 
     @GetMapping("/payments")
     @PreAuthorize("hasAnyRole('MANAGER','ACCOUNTANT')")
     public List<PaymentDto> payments(@RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
-                                     @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {
-        return paymentService.list(from, to);
+                                     @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
+                                     @RequestParam(required = false) String branchId) {
+        return paymentService.list(from, to, currentUser.scope(branchId));
     }
 
     @PostMapping(value = "/payments", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)

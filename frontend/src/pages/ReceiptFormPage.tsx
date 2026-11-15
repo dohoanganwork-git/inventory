@@ -12,6 +12,7 @@ import { api, multipart, showError } from '../api/client';
 import type { Item, Receipt, Supplier } from '../api/types';
 import { ui } from '../utils/globals';
 import { fmtMoney, toIso } from '../utils/format';
+import { useAuth } from '../auth/AuthContext';
 
 interface Line { key: number; itemId?: string; quantity?: number; unitPrice?: number }
 let keySeq = 1;
@@ -23,6 +24,7 @@ const moneyInput = {
 
 export default function ReceiptFormPage() {
   const { id } = useParams();
+  const { user } = useAuth();
   const isEdit = !!id;
   const nav = useNavigate();
   const [params] = useSearchParams();
@@ -113,7 +115,7 @@ export default function ReceiptFormPage() {
 
   return (
     <>
-      <PageHeader back title={isEdit ? `Sửa phiếu nhập ${existing?.code}` : 'Tạo phiếu nhập hàng'}
+      <PageHeader back title={isEdit ? `Sửa phiếu nhập ${existing?.code}` : `Tạo phiếu nhập hàng · ${user?.branch?.name ?? ''}`}
         subtitle={isEdit ? 'Chỉ Quản lý được sửa phiếu. Mọi thay đổi đều được lưu lịch sử kèm lý do.' : 'Lập phiếu khi nhận sản phẩm từ nhà cung cấp. Hệ thống tự tăng tồn kho và tạo công nợ chưa thanh toán.'} />
       <Form form={form} layout="vertical">
         <Card className="section-card" title="Thông tin phiếu nhập">

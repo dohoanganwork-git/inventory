@@ -13,12 +13,10 @@ public interface ItemRepository extends JpaRepository<Item, String> {
     boolean existsByCodeIgnoreCase(String code);
     boolean existsByPosCodeIgnoreCase(String posCode);
     long countByActiveTrue();
+    List<Item> findByActiveTrue();
     long countByCategoryId(String categoryId);
     long countBySupplierId(String supplierId);
 
     @Query("select i from Item i left join fetch i.category left join fetch i.supplier order by i.name asc")
     List<Item> findAllWithRefs();
-
-    @Query("select i from Item i left join fetch i.category left join fetch i.supplier where i.active = true and i.currentStock <= i.minStock order by i.currentStock asc")
-    List<Item> findLowStock();
 }

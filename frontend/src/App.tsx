@@ -25,6 +25,7 @@ import StocktakesPage from './pages/StocktakesPage';
 import StocktakeDetailPage from './pages/StocktakeDetailPage';
 import AlertsPage from './pages/AlertsPage';
 import ReportsPage from './pages/ReportsPage';
+import ComparePage from './pages/ComparePage';
 
 function RequireAuth({ children }: { children: ReactNode }) {
   const { user, loading } = useAuth();
@@ -71,6 +72,7 @@ export default function App() {
         <Route path="kiem-ke/:id" element={<StocktakeDetailPage />} />
         <Route path="canh-bao" element={<Guard roles={['MANAGER', 'STAFF']}><AlertsPage /></Guard>} />
         <Route path="bao-cao" element={<ReportsPage />} />
+        <Route path="so-sanh-co-so" element={<Guard roles={['MANAGER', 'ACCOUNTANT']}><ComparePage /></Guard>} />
         <Route path="*" element={<Result status="404" title="Không tìm thấy trang"
           extra={<Button type="primary" onClick={() => nav('/')}>Về trang tổng quan</Button>} />} />
       </Route>

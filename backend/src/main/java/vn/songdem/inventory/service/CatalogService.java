@@ -27,6 +27,9 @@ public class CatalogService {
     private final ItemRepository itemRepository;
     private final GoodsReceiptRepository receiptRepository;
     private final StockMovementRepository movementRepository;
+    private final ItemStockRepository stockRepository;
+    private final BranchRepository branchRepository;
+    private final InventoryService inventoryService;
     private final FileStorageService fileStorageService;
     private final AuditService auditService;
     private final ModelMapper modelMapper;
@@ -99,12 +102,12 @@ public class CatalogService {
     }
 
     @Transactional(readOnly = true)
-    public List<SupplierDto> listSuppliers(String q, Boolean active, boolean withValues) {
+    public List<SupplierDto> listSuppliers(String q, Boolean active, boolean withValues, String branchId) {
         Map<String, Long> counts = itemRepository.findAll().stream().filter(i -> i.getSupplier() != null)
                 .collect(Collectors.groupingBy(i -> i.getSupplier().getId(), Collectors.counting()));
         Map<String, BigDecimal> debts = new HashMap<>();
         if (withValues) {
-            for (GoodsReceipt r : receiptRepository.findOpenDebts()) {
+            for (GoodsReceipt r : receiptRepository.findOpenDebts(branchId)) {
                 debts.merge(r.getSupplier().getId(), r.getRemainingAmount(), BigDecimal::add);
             }
         }
@@ -119,11 +122,11 @@ public class CatalogService {
     }
 
     @Transactional(readOnly = true)
-    public SupplierDto getSupplier(String id, boolean withValues) {
+    public SupplierDto getSupplier(String id, boolean withValues, String branchId) {
         Supplier s = supplierRepository.findById(id).orElseThrow(() -> ApiException.notFound("Không tìm thấy nhà cung cấp"));
         BigDecimal debt = null;
         if (withValues) {
-            debt = receiptRepository.findOpenDebts().stream().filter(r -> r.getSupplier().getId().equals(id))
+            debt = receiptRepository.findOpenDebts(branchId).stream().filter(r -> r.getSupplier().getId().equals(id))
                     .map(GoodsReceipt::getRemainingAmount).reduce(BigDecimal.ZERO, BigDecimal::add);
         }
         return toDto(s, itemRepository.countBySupplierId(id), debt);
@@ -186,44 +189,99 @@ public class CatalogService {
 
     // ===================== Mặt hàng =====================
 
-    public ItemDto toDto(Item i, boolean withValues) {
-        BigDecimal cost = i.getLastCost() == null ? BigDecimal.ZERO : i.getLastCost();
+    private static BigDecimal cost(Item i) {
+        return i.getLastCost() == null ? BigDecimal.ZERO : i.getLastCost();
+    }
+
+    private static BranchStockDto stockDto(ItemStock s, boolean withValues) {
+        return new BranchStockDto(s.getBranch().getId(), s.getBranch().getCode(), s.getBranch().getName(), s.getCurrentStock(),
+                s.getMinStock(), s.getMaxStock(), s.stockStatus(),
+                withValues ? cost(s.getItem()).multiply(BigDecimal.valueOf(s.getCurrentStock())) : null);
+    }
+
+    /**
+     * @param stocks tồn kho của mặt hàng trong phạm vi xem
+     * @param branchId cơ sở đang xem; null = tổng các cơ sở
+     */
+    public ItemDto toDto(Item i, List<ItemStock> stocks, String branchId, boolean withValues) {
+        List<BranchStockDto> list = stocks.stream().map(s -> stockDto(s, withValues)).toList();
+        int current, min;
+        Integer max;
+        String status;
+        if (branchId != null) {
+            ItemStock s = stocks.stream().filter(x -> x.getBranch().getId().equals(branchId)).findFirst().orElse(null);
+            current = s == null ? 0 : s.getCurrentStock();
+            min = s == null ? 0 : s.getMinStock();
+            max = s == null ? null : s.getMaxStock();
+            status = s == null ? "LOW" : s.stockStatus();
+        } else {
+            current = stocks.stream().mapToInt(ItemStock::getCurrentStock).sum();
+            min = stocks.stream().mapToInt(ItemStock::getMinStock).sum();
+            max = null;
+            status = stocks.stream().anyMatch(x -> "LOW".equals(x.stockStatus())) ? "LOW"
+                    : stocks.stream().anyMatch(x -> "OVER".equals(x.stockStatus())) ? "OVER" : "NORMAL";
+        }
         return new ItemDto(i.getId(), i.getCode(), i.getPosCode(), i.getName(), i.getUnit(),
-                RefDto.of(i.getCategory()), RefDto.of(i.getSupplier()), i.getMinStock(), i.getMaxStock(),
-                i.getCurrentStock(), withValues ? cost : null, i.getSalePrice(),
-                withValues ? cost.multiply(BigDecimal.valueOf(i.getCurrentStock())) : null,
-                i.stockStatus(), i.isActive(), i.getCreatedAt());
+                RefDto.of(i.getCategory()), RefDto.of(i.getSupplier()), min, max, current,
+                withValues ? cost(i) : null, i.getSalePrice(),
+                withValues ? cost(i).multiply(BigDecimal.valueOf(current)) : null,
+                status, i.isActive(), i.getCreatedAt(), list);
+    }
+
+    /** Tồn kho của các mặt hàng trong phạm vi, nhóm theo mặt hàng. */
+    private Map<String, List<ItemStock>> stocksByItem(String branchId) {
+        Map<String, List<ItemStock>> m = new HashMap<>();
+        for (ItemStock s : stockRepository.findAllWithRefs(branchId)) {
+            m.computeIfAbsent(s.getItem().getId(), k -> new ArrayList<>()).add(s);
+        }
+        return m;
     }
 
     @Transactional(readOnly = true)
-    public List<ItemDto> listItems(String q, String categoryId, String supplierId, Boolean active, String stockStatus, boolean withValues) {
+    public List<ItemDto> listItems(String q, String categoryId, String supplierId, Boolean active, String stockStatus,
+                                   boolean withValues, String branchId) {
         String nq = TextUtil.normalize(q);
+        Map<String, List<ItemStock>> stocks = stocksByItem(branchId);
         return itemRepository.findAllWithRefs().stream()
                 .filter(i -> active == null || i.isActive() == active)
                 .filter(i -> categoryId == null || categoryId.isBlank() || i.getCategory().getId().equals(categoryId))
                 .filter(i -> supplierId == null || supplierId.isBlank() || (i.getSupplier() != null && i.getSupplier().getId().equals(supplierId)))
-                .filter(i -> stockStatus == null || stockStatus.isBlank() || i.stockStatus().equals(stockStatus))
                 .filter(i -> nq.isEmpty() || TextUtil.normalize(i.getName() + " " + i.getCode() + " " + i.getPosCode()).contains(nq))
-                .map(i -> toDto(i, withValues))
+                .map(i -> toDto(i, stocks.getOrDefault(i.getId(), List.of()), branchId, withValues))
+                .filter(d -> stockStatus == null || stockStatus.isBlank() || d.stockStatus().equals(stockStatus))
                 .toList();
     }
 
     @Transactional(readOnly = true)
-    public ItemDto getItem(String id, boolean withValues) {
-        return toDto(findItem(id), withValues);
+    public ItemDto getItem(String id, boolean withValues, String branchId) {
+        Item i = findItem(id);
+        List<ItemStock> stocks = stockRepository.findByItem(id).stream()
+                .filter(s -> branchId == null || s.getBranch().getId().equals(branchId)).toList();
+        return toDto(i, stocks, branchId, withValues);
     }
 
     @Transactional(readOnly = true)
-    public List<MovementDto> movements(String itemId) {
-        return movementRepository.findByItem(itemId).stream()
-                .map(m -> new MovementDto(m.getId(), m.getType().name(), m.getQuantityChange(), m.getStockBefore(),
-                        m.getStockAfter(), m.getMovementDate(), m.getRefType(), m.getRefId(), m.getRefCode(), m.getNote(),
-                        m.getCreatedBy() == null ? null : m.getCreatedBy().getFullName(), m.getCreatedAt()))
+    public List<MovementDto> movements(String itemId, String branchId) {
+        return movementRepository.findByItem(itemId, branchId).stream()
+                .map(m -> new MovementDto(m.getId(), m.getBranch().getCode(), m.getType().name(), m.getQuantityChange(),
+                        m.getStockBefore(), m.getStockAfter(), m.getMovementDate(), m.getRefType(), m.getRefId(), m.getRefCode(),
+                        m.getNote(), m.getCreatedBy() == null ? null : m.getCreatedBy().getFullName(), m.getCreatedAt()))
                 .toList();
+    }
+
+    @Transactional(readOnly = true)
+    public List<BranchDto> branches() {
+        return branchRepository.findAllByOrderByCodeAsc().stream().map(BranchDto::of).toList();
     }
 
     public Item findItem(String id) {
         return itemRepository.findById(id).orElseThrow(() -> ApiException.notFound("Không tìm thấy mặt hàng"));
+    }
+
+    private static void checkThreshold(Integer min, Integer max) {
+        if (min != null && max != null && max > 0 && max <= min) {
+            throw ApiException.badRequest("Mức tồn tối đa phải lớn hơn mốc cảnh báo tồn thấp");
+        }
     }
 
     private void applyItem(Item i, ItemRequest req, String selfId) {
@@ -245,67 +303,92 @@ public class CatalogService {
             s = supplierRepository.findById(req.supplierId())
                     .orElseThrow(() -> ApiException.badRequest("Nhà cung cấp chưa tồn tại, vui lòng thêm nhà cung cấp trước"));
         }
-        if (req.maxStock() != null && req.maxStock() > 0 && req.maxStock() <= req.minStock()) {
-            throw ApiException.badRequest("Mức tồn tối đa phải lớn hơn mốc cảnh báo tồn thấp");
-        }
         i.setCode(code);
         i.setPosCode(pos);
         i.setName(req.name().trim());
         i.setUnit(req.unit().trim());
         i.setCategory(c);
         i.setSupplier(s);
-        i.setMinStock(req.minStock());
-        i.setMaxStock(req.maxStock() == null || req.maxStock() == 0 ? null : req.maxStock());
         i.setSalePrice(req.salePrice() == null ? BigDecimal.ZERO : req.salePrice());
     }
 
+    /** UC_07 – Thêm mặt hàng: dùng chung cho các cơ sở, tạo tồn kho 0 và mốc cảnh báo cho từng cơ sở. */
     @Transactional
     public ItemDto createItem(ItemRequest req, User actor) {
+        Map<String, BranchThreshold> byBranch = new HashMap<>();
+        if (req.thresholds() != null) req.thresholds().forEach(t -> byBranch.put(t.branchId(), t));
+        if (byBranch.isEmpty() && req.minStock() == null) throw ApiException.badRequest("Vui lòng nhập mốc cảnh báo tồn thấp");
+        checkThreshold(req.minStock(), req.maxStock());
+        byBranch.values().forEach(t -> checkThreshold(t.minStock(), t.maxStock()));
         Item i = new Item();
         applyItem(i, req, null);
         itemRepository.save(i);
+        for (Branch b : branchRepository.findByActiveTrueOrderByCodeAsc()) {
+            BranchThreshold t = byBranch.get(b.getId());
+            ItemStock st = new ItemStock();
+            st.setBranch(b);
+            st.setItem(i);
+            st.setMinStock(t != null ? t.minStock() : req.minStock() == null ? 0 : req.minStock());
+            Integer max = t != null ? t.maxStock() : req.maxStock();
+            st.setMaxStock(max == null || max == 0 ? null : max);
+            stockRepository.save(st);
+        }
         auditService.log("ITEM", i.getId(), i.getCode(), "CREATE", null, i.getName(), actor);
-        return toDto(i, true);
+        return getItem(i.getId(), true, actor.getBranch() == null ? null : actor.getBranch().getId());
     }
 
+    /** UC_08 – Sửa mặt hàng; mốc cảnh báo (nếu gửi) áp dụng cho cơ sở của người sửa. */
     @Transactional
     public ItemDto updateItem(String id, ItemRequest req, User actor) {
         Item i = findItem(id);
-        int oldMin = i.getMinStock();
         applyItem(i, req, id);
-        auditService.log("ITEM", i.getId(), i.getCode(), "UPDATE", null,
-                oldMin != i.getMinStock() ? "Mốc cảnh báo: " + oldMin + " → " + i.getMinStock() : null, actor);
-        return toDto(i, true);
+        String detail = null;
+        if (actor.getBranch() != null && req.minStock() != null) {
+            checkThreshold(req.minStock(), req.maxStock());
+            ItemStock st = inventoryService.stockFor(actor.getBranch(), i);
+            if (st.getMinStock() != req.minStock()) {
+                detail = "Mốc cảnh báo tại " + actor.getBranch().getCode() + ": " + st.getMinStock() + " → " + req.minStock();
+            }
+            st.setMinStock(req.minStock());
+            st.setMaxStock(req.maxStock() == null || req.maxStock() == 0 ? null : req.maxStock());
+        }
+        auditService.log("ITEM", i.getId(), i.getCode(), "UPDATE", null, detail, actor);
+        return getItem(id, true, actor.getBranch() == null ? null : actor.getBranch().getId());
     }
 
-    /** UC_08 – Ngừng sử dụng mặt hàng (cảnh báo nếu tồn khác 0). */
+    /** UC_08 – Ngừng sử dụng mặt hàng (cảnh báo nếu còn tồn ở bất kỳ cơ sở nào). */
     @Transactional
     public ItemDto setItemActive(String id, boolean active, boolean confirm, User actor) {
         Item i = findItem(id);
-        if (!active && i.getCurrentStock() != 0 && !confirm) {
-            throw ApiException.conflict("NEED_CONFIRM", "Mặt hàng \"" + i.getName() + "\" vẫn còn tồn kho "
-                    + i.getCurrentStock() + " " + i.getUnit() + ". Bạn có chắc muốn ngừng sử dụng?");
+        List<ItemStock> stocks = stockRepository.findByItem(id);
+        int total = stocks.stream().mapToInt(ItemStock::getCurrentStock).sum();
+        if (!active && total != 0 && !confirm) {
+            String where = stocks.stream().filter(s -> s.getCurrentStock() != 0)
+                    .map(s -> s.getBranch().getCode() + ": " + s.getCurrentStock()).reduce((x, y) -> x + ", " + y).orElse("");
+            throw ApiException.conflict("NEED_CONFIRM", "Mặt hàng \"" + i.getName() + "\" vẫn còn tồn kho (" + where + " " + i.getUnit()
+                    + "). Bạn có chắc muốn ngừng sử dụng?");
         }
         if (active && !i.getCategory().isActive()) {
             throw ApiException.badRequest("Loại hàng của mặt hàng này đang ngừng sử dụng");
         }
         i.setActive(active);
         auditService.log("ITEM", i.getId(), i.getCode(), active ? "ACTIVATE" : "DEACTIVATE", null,
-                "Tồn kho tại thời điểm: " + i.getCurrentStock(), actor);
-        return toDto(i, true);
+                "Tồn kho tại thời điểm: " + total, actor);
+        return getItem(id, true, actor.getBranch() == null ? null : actor.getBranch().getId());
     }
 
-    /** UC_24 – Thiết lập mốc cảnh báo tồn thấp. */
+    /** UC_24 – Thiết lập mốc cảnh báo tồn thấp tại cơ sở của Quản lý. */
     @Transactional
     public ItemDto updateThreshold(String id, ThresholdRequest req, User actor) {
         Item i = findItem(id);
-        if (req.maxStock() != null && req.maxStock() > 0 && req.maxStock() <= req.minStock()) {
-            throw ApiException.badRequest("Mức tồn tối đa phải lớn hơn mốc cảnh báo tồn thấp");
-        }
-        String detail = "Mốc tồn thấp: " + i.getMinStock() + " → " + req.minStock();
-        i.setMinStock(req.minStock());
-        i.setMaxStock(req.maxStock() == null || req.maxStock() == 0 ? null : req.maxStock());
+        Branch b = actor.getBranch();
+        if (b == null) throw ApiException.forbidden("Chỉ Quản lý của cơ sở được thiết lập mốc cảnh báo");
+        checkThreshold(req.minStock(), req.maxStock());
+        ItemStock st = inventoryService.stockFor(b, i);
+        String detail = b.getCode() + " – mốc tồn thấp: " + st.getMinStock() + " → " + req.minStock();
+        st.setMinStock(req.minStock());
+        st.setMaxStock(req.maxStock() == null || req.maxStock() == 0 ? null : req.maxStock());
         auditService.log("ITEM", i.getId(), i.getCode(), "THRESHOLD", null, detail, actor);
-        return toDto(i, true);
+        return getItem(id, true, b.getId());
     }
 }

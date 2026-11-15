@@ -12,7 +12,7 @@ import { fmtDate, fmtDateTime, fmtMoney, fmtNumber, toIso } from '../utils/forma
 import { useAuth } from '../auth/AuthContext';
 
 export default function SalesPage() {
-  const { hasRole, canSeeValues } = useAuth();
+  const { hasRole, canSeeValues, scopeBranchId, scopeLabel } = useAuth();
   const nav = useNavigate();
   const [range, setRange] = useState<[Dayjs | null, Dayjs | null] | null>(null);
   const [status, setStatus] = useState<string>();
@@ -22,8 +22,8 @@ export default function SalesPage() {
 
   return (
     <>
-      <PageHeader title="Doanh số POS / Phiếu xuất bán"
-        subtitle="Cuối ngày Quản lý tải file doanh số xuất từ Sapo POS; hệ thống tạo phiếu xuất bán và trừ tồn kho (không kết nối trực tiếp POS)"
+      <PageHeader title={`Doanh số POS / Phiếu xuất bán · ${scopeLabel}`}
+        subtitle="Cuối ngày Quản lý mỗi cơ sở tải file doanh số theo hóa đơn xuất từ POS; hệ thống tạo phiếu xuất bán và trừ tồn kho của cơ sở (không kết nối trực tiếp POS)"
         extra={hasRole('MANAGER') && <Button type="primary" icon={<ExportOutlined />} onClick={() => nav('/phieu-xuat/nhap-pos')}>Nhập doanh số POS</Button>} />
       <Card className="section-card">
         <div className="filter-bar">
@@ -41,7 +41,8 @@ export default function SalesPage() {
           columns={[
             { title: 'Mã phiếu', dataIndex: 'code', width: 165, render: (v) => <b>{v}</b> },
             { title: 'Ngày bán', dataIndex: 'salesDate', width: 110, render: fmtDate },
-            { title: 'Số mặt hàng', dataIndex: 'lineCount', width: 110, align: 'right' },
+            ...(scopeBranchId ? [] : [{ title: 'Cơ sở', dataIndex: ['branch', 'name'], width: 100 }]),
+            { title: 'Số hóa đơn', dataIndex: 'invoiceCount', width: 110, align: 'right', render: fmtNumber },
             { title: 'Tổng SL bán', dataIndex: 'totalQuantity', width: 120, align: 'right', render: fmtNumber },
             ...(canSeeValues ? [{ title: 'Doanh thu', dataIndex: 'totalAmount', width: 140, align: 'right' as const, render: fmtMoney }] : []),
             { title: 'Bán vượt tồn', dataIndex: 'overQuantity', width: 130, render: (v: number) => (v > 0 ? <Tag color="error" icon={<WarningOutlined />}>Vượt {v}</Tag> : <span className="muted">—</span>) },

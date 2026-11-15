@@ -46,13 +46,14 @@ public class CatalogController {
 
     // ----- Nhà cung cấp -----
     @GetMapping("/suppliers")
-    public List<SupplierDto> suppliers(@RequestParam(required = false) String q, @RequestParam(required = false) Boolean active) {
-        return catalogService.listSuppliers(q, active, currentUser.canSeeValues());
+    public List<SupplierDto> suppliers(@RequestParam(required = false) String q, @RequestParam(required = false) Boolean active,
+                                       @RequestParam(required = false) String branchId) {
+        return catalogService.listSuppliers(q, active, currentUser.canSeeValues(), currentUser.scope(branchId));
     }
 
     @GetMapping("/suppliers/{id}")
-    public SupplierDto supplier(@PathVariable String id) {
-        return catalogService.getSupplier(id, currentUser.canSeeValues());
+    public SupplierDto supplier(@PathVariable String id, @RequestParam(required = false) String branchId) {
+        return catalogService.getSupplier(id, currentUser.canSeeValues(), currentUser.scope(branchId));
     }
 
     @PostMapping(value = "/suppliers", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
@@ -75,22 +76,29 @@ public class CatalogController {
         catalogService.setSupplierActive(id, Boolean.TRUE.equals(req.active()), currentUser.get());
     }
 
+    // ----- Cơ sở -----
+    @GetMapping("/branches")
+    public List<BranchDto> branches() {
+        return catalogService.branches();
+    }
+
     // ----- Mặt hàng -----
     @GetMapping("/items")
     public List<ItemDto> items(@RequestParam(required = false) String q, @RequestParam(required = false) String categoryId,
                                @RequestParam(required = false) String supplierId, @RequestParam(required = false) Boolean active,
-                               @RequestParam(required = false) String stockStatus) {
-        return catalogService.listItems(q, categoryId, supplierId, active, stockStatus, currentUser.canSeeValues());
+                               @RequestParam(required = false) String stockStatus, @RequestParam(required = false) String branchId) {
+        return catalogService.listItems(q, categoryId, supplierId, active, stockStatus, currentUser.canSeeValues(),
+                currentUser.scope(branchId));
     }
 
     @GetMapping("/items/{id}")
-    public ItemDto item(@PathVariable String id) {
-        return catalogService.getItem(id, currentUser.canSeeValues());
+    public ItemDto item(@PathVariable String id, @RequestParam(required = false) String branchId) {
+        return catalogService.getItem(id, currentUser.canSeeValues(), currentUser.scope(branchId));
     }
 
     @GetMapping("/items/{id}/movements")
-    public List<MovementDto> movements(@PathVariable String id) {
-        return catalogService.movements(id);
+    public List<MovementDto> movements(@PathVariable String id, @RequestParam(required = false) String branchId) {
+        return catalogService.movements(id, currentUser.scope(branchId));
     }
 
     @PostMapping("/items")

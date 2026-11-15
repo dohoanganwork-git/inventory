@@ -104,19 +104,21 @@ public class StocktakeService {
 
     @Transactional
     public StocktakeDto create(LocalDate date, MultipartFile countFile, MultipartFile damageFile, User actor) {
+        Branch branch = actor.getBranch();
+        if (branch == null) throw ApiException.forbidden("Tài khoản chưa được gán cơ sở, không thể kiểm kê");
         if (date == null) throw ApiException.badRequest("Vui lòng chọn ngày kiểm kê");
         if (date.isAfter(LocalDate.now())) throw ApiException.badRequest("Ngày kiểm kê không được sau ngày hôm nay");
         fileStorageService.validate(countFile, FileStorageService.DATA_EXT, "File tồn thực tế");
         if (damageFile != null && !damageFile.isEmpty()) fileStorageService.validate(damageFile, FileStorageService.DATA_EXT, "File hỏng/hủy");
-        if (repository.existsByStocktakeDateAndStatus(date, StocktakeStatus.COMPLETED)) {
+        if (repository.existsByBranchIdAndStocktakeDateAndStatus(branch.getId(), date, StocktakeStatus.COMPLETED)) {
             throw ApiException.conflict("PERIOD_COMPLETED", "Kỳ kiểm kê ngày " + SalesService.fmt(date) + " đã được đối soát hoàn tất");
         }
-        List<Stocktake> open = repository.findByStatusIn(OPEN);
+        List<Stocktake> open = repository.findByBranchIdAndStatusIn(branch.getId(), OPEN);
         if (!open.isEmpty()) {
             Stocktake o = open.get(0);
             throw ApiException.conflict("OPEN_STOCKTAKE", "Đợt kiểm kê " + o.getCode() + " đang chờ xử lý. Vui lòng mở đợt đó để gửi lại file thay vì tạo đợt mới.");
         }
-        Optional<LocalDate> latestSales = salesRepository.findLatestSalesDate();
+        Optional<LocalDate> latestSales = salesRepository.findLatestSalesDate(branch.getId());
         if (latestSales.isPresent() && latestSales.get().isBefore(date.minusDays(1))) {
             throw ApiException.conflict("MISSING_POS", "Doanh số POS mới được nhập đến ngày " + SalesService.fmt(latestSales.get())
                     + ". Cần Quản lý nhập doanh số POS đến ngày " + SalesService.fmt(date.minusDays(1)) + " trước khi kiểm kê.");
@@ -126,6 +128,7 @@ public class StocktakeService {
         Stocktake s = new Stocktake();
         s.setCode(CodeGenerator.next("KK", date, repository::countByCodeStartingWith));
         s.setStocktakeDate(date);
+        s.setBranch(branch);
         s.setCreatedBy(actor);
         repository.save(s);
         StocktakeSubmission sub = storeSubmission(s, "INITIAL", countFile, damageFile, actor);
@@ -136,7 +139,7 @@ public class StocktakeService {
             l.setStocktake(s);
             l.setItem(c.item());
             l.setLineNo(no++);
-            fill(l, c, parsed.damages().get(c.item().getId()));
+            fill(l, c, parsed.damages().get(c.item().getId()), s.getBranch());
             l.setInitialVarianceQty(l.getVarianceQty());
             s.getLines().add(l);
         }
@@ -148,8 +151,8 @@ public class StocktakeService {
         return toDto(s, true);
     }
 
-    private void fill(StocktakeLine l, CountRow c, DamageRow d) {
-        int book = c.item().getCurrentStock();
+    private void fill(StocktakeLine l, CountRow c, DamageRow d, Branch branch) {
+        int book = inventoryService.stockFor(branch, c.item()).getCurrentStock();
         int damaged = d == null ? 0 : d.qty();
         l.setBookQty(book);
         l.setCountedQty(c.counted());
@@ -184,12 +187,12 @@ public class StocktakeService {
             s.setStatus(StocktakeStatus.COMPLETED);
             s.setDecidedAt(LocalDateTime.now());
             if (s.getDecisionReason() == null) s.setDecisionReason("Kết quả kiểm kê khớp toàn bộ với tồn kho sổ sách");
-            notificationService.notifyRoles(EnumSet.of(Role.MANAGER), NotificationType.STOCKTAKE,
+            notificationService.notifyBranchRoles(s.getBranch(), EnumSet.of(Role.MANAGER), NotificationType.STOCKTAKE,
                     "Đợt kiểm kê " + s.getCode() + " khớp toàn bộ",
                     "Không có mặt hàng chênh lệch. Đợt kiểm kê đã được hoàn tất tự động.", "/kiem-ke/" + s.getId());
         } else {
             s.setStatus(StocktakeStatus.PENDING_REVIEW);
-            notificationService.notifyRoles(EnumSet.of(Role.MANAGER), NotificationType.STOCKTAKE,
+            notificationService.notifyBranchRoles(s.getBranch(), EnumSet.of(Role.MANAGER), NotificationType.STOCKTAKE,
                     "Đợt kiểm kê " + s.getCode() + " chờ xem xét",
                     actor.getFullName() + " đã gửi file kiểm kê. Có " + pending + " mặt hàng chênh lệch hoặc hỏng/hủy cần Quản lý quyết định.",
                     "/kiem-ke/" + s.getId());
@@ -201,6 +204,7 @@ public class StocktakeService {
     @Transactional
     public StocktakeDto resubmit(String id, MultipartFile countFile, MultipartFile damageFile, User actor) {
         Stocktake s = find(id);
+        checkScope(s, scopeOf(actor));
         if (!OPEN.contains(s.getStatus())) throw ApiException.conflict("LOCKED", "Đợt kiểm kê đã có quyết định hoặc đã khóa, không thể gửi lại file");
         fileStorageService.validate(countFile, FileStorageService.DATA_EXT, "File tồn thực tế");
         if (damageFile != null && !damageFile.isEmpty()) fileStorageService.validate(damageFile, FileStorageService.DATA_EXT, "File hỏng/hủy");
@@ -218,7 +222,7 @@ public class StocktakeService {
                 l.setStocktake(s);
                 l.setItem(c.item());
                 l.setLineNo(no++);
-                fill(l, c, parsed.damages().get(c.item().getId()));
+                fill(l, c, parsed.damages().get(c.item().getId()), s.getBranch());
                 l.setInitialVarianceQty(l.getVarianceQty());
                 s.getLines().add(l);
             }
@@ -247,7 +251,7 @@ public class StocktakeService {
             if (!errs.isEmpty()) throw ApiException.badRequest("File kiểm kê lại không hợp lệ", errs);
             for (CountRow c : parsed.counts().values()) {
                 StocktakeLine l = editable.get(c.item().getId());
-                fill(l, c, parsed.damages().get(c.item().getId()));
+                fill(l, c, parsed.damages().get(c.item().getId()), s.getBranch());
                 if (recount) l.setRecountTimes(l.getRecountTimes() + 1);
                 l.setDecision(LineDecision.NONE);
             }
@@ -265,6 +269,7 @@ public class StocktakeService {
     @Transactional
     public StocktakeDto decide(String id, DecisionRequest req, User actor) {
         Stocktake s = find(id);
+        checkScope(s, scopeOf(actor));
         if (s.getStatus() != StocktakeStatus.PENDING_REVIEW) {
             throw ApiException.conflict("ALREADY_PROCESSED", "Đợt kiểm kê đã được xử lý (trạng thái hiện tại: " + statusLabel(s.getStatus()) + ")");
         }
@@ -288,16 +293,17 @@ public class StocktakeService {
         for (String lid : approve) {
             StocktakeLine l = pending.get(lid);
             Item it = l.getItem();
+            ItemStock stock = inventoryService.stockFor(s.getBranch(), it);
             if (l.getDamagedQty() > 0) {
-                inventoryService.change(batch, it, -l.getDamagedQty(), MovementType.DAMAGE, s.getStocktakeDate(), "STOCKTAKE",
+                inventoryService.change(batch, stock, -l.getDamagedQty(), MovementType.DAMAGE, s.getStocktakeDate(), "STOCKTAKE",
                         s.getId(), s.getCode(), "Hỏng/hủy: " + l.getDamageReason(), actor, true);
             }
             if (l.getVarianceQty() != 0) {
-                inventoryService.change(batch, it, l.getVarianceQty(), MovementType.ADJUSTMENT, s.getStocktakeDate(), "STOCKTAKE",
+                inventoryService.change(batch, stock, l.getVarianceQty(), MovementType.ADJUSTMENT, s.getStocktakeDate(), "STOCKTAKE",
                         s.getId(), s.getCode(), "Điều chỉnh theo kiểm kê: " + req.reason().trim(), actor, true);
             }
             l.setDecision(LineDecision.APPROVED);
-            l.setAdjustedQty(it.getCurrentStock());
+            l.setAdjustedQty(stock.getCurrentStock());
             detail.append(it.getName()).append(": ").append(l.getVarianceQty() > 0 ? "+" : "").append(l.getVarianceQty());
             if (l.getDamagedQty() > 0) detail.append(", hỏng/hủy ").append(l.getDamagedQty());
             detail.append("; ");
@@ -316,7 +322,7 @@ public class StocktakeService {
         if (!recount.isEmpty()) {
             s.setStatus(StocktakeStatus.RECOUNT_REQUESTED);
             s.setRecountReason(req.reason().trim());
-            notificationService.notifyRoles(EnumSet.of(Role.STAFF), NotificationType.RECOUNT,
+            notificationService.notifyBranchRoles(s.getBranch(), EnumSet.of(Role.STAFF), NotificationType.RECOUNT,
                     "Yêu cầu kiểm kê lại " + recountNames.size() + " mặt hàng (" + s.getCode() + ")",
                     "Lý do: " + req.reason().trim() + ". Mặt hàng: " + String.join(", ", recountNames), "/kiem-ke/" + s.getId());
             auditService.log("STOCKTAKE", s.getId(), s.getCode(), "REQUEST_RECOUNT", req.reason().trim(), String.join(", ", recountNames), actor);
@@ -333,13 +339,26 @@ public class StocktakeService {
     // ---------- Truy vấn (UC_21) ----------
 
     @Transactional(readOnly = true)
-    public List<StocktakeDto> list() {
-        return repository.findAllByOrderByStocktakeDateDescCreatedAtDesc().stream().map(s -> toDto(s, false)).toList();
+    public List<StocktakeDto> list(String branchId) {
+        return repository.findForBranch(branchId).stream().map(s -> toDto(s, false)).toList();
     }
 
     @Transactional(readOnly = true)
-    public StocktakeDto get(String id) {
-        return toDto(find(id), true);
+    public StocktakeDto get(String id, String scopeBranchId) {
+        Stocktake s = find(id);
+        checkScope(s, scopeBranchId);
+        return toDto(s, true);
+    }
+
+    private static String scopeOf(User actor) {
+        return actor.getBranch() == null ? null : actor.getBranch().getId();
+    }
+
+    /** Quản lý, Nhân viên chỉ xử lý đợt kiểm kê của cơ sở mình. */
+    private static void checkScope(Stocktake s, String scopeBranchId) {
+        if (scopeBranchId != null && !s.getBranch().getId().equals(scopeBranchId)) {
+            throw ApiException.notFound("Không tìm thấy đợt kiểm kê tại cơ sở của bạn");
+        }
     }
 
     private Stocktake find(String id) {
@@ -372,7 +391,7 @@ public class StocktakeService {
                     FileDto.of(x.getDamageFile()), UserRef.of(x.getSubmittedBy()), x.getVarianceLines(), x.getSubmittedAt())).toList();
             history = auditService.history(List.of(s.getId()));
         }
-        return new StocktakeDto(s.getId(), s.getCode(), s.getStocktakeDate(), s.getStatus().name(), s.getRound(), s.getTotalLines(),
+        return new StocktakeDto(s.getId(), s.getCode(), RefDto.of(s.getBranch()), s.getStocktakeDate(), s.getStatus().name(), s.getRound(), s.getTotalLines(),
                 s.getMatchedLines(), variance, pending, recountLines, accuracy, damaged, s.getDecisionReason(), s.getRecountReason(),
                 UserRef.of(s.getCreatedBy()), UserRef.of(s.getReviewedBy()), s.getCreatedAt(), s.getDecidedAt(),
                 FileDto.of(s.getCountFile()), FileDto.of(s.getDamageFile()), lines, subs, history);

@@ -31,7 +31,7 @@ public final class DebtDtos {
                                   BigDecimal remainingAmount, BigDecimal overdueAmount, LocalDate oldestOpenDate) {}
 
     public record DebtReconLineDto(String id, int lineNo, String invoiceNo, LocalDate invoiceDate, String receiptId,
-                                   String receiptCode, BigDecimal fileAmount, BigDecimal filePaid, BigDecimal systemAmount,
+                                   String receiptCode, String branchCode, BigDecimal fileAmount, BigDecimal filePaid, BigDecimal systemAmount,
                                    BigDecimal systemPaid, String result, String note) {}
 
     public record DebtReconUploadDto(String id, FileDto invoiceFile, FileDto evidenceFile, UserRef uploadedBy, LocalDateTime uploadedAt) {}

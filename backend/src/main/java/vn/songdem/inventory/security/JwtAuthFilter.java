@@ -28,8 +28,9 @@ public class JwtAuthFilter extends OncePerRequestFilter {
         if (header != null && header.startsWith("Bearer ")) {
             String userId = jwtService.parseUserId(header.substring(7));
             if (userId != null) {
-                userRepository.findById(userId).filter(u -> u.isActive()).ifPresent(u -> {
-                    var principal = new AppUserPrincipal(u.getId(), u.getUsername(), u.getFullName(), u.getRole());
+                userRepository.findWithBranch(userId).filter(u -> u.isActive()).ifPresent(u -> {
+                    var principal = new AppUserPrincipal(u.getId(), u.getUsername(), u.getFullName(), u.getRole(),
+                            u.getBranch() == null ? null : u.getBranch().getId());
                     var auth = new UsernamePasswordAuthenticationToken(principal, null,
                             List.of(new SimpleGrantedAuthority("ROLE_" + u.getRole().name())));
                     SecurityContextHolder.getContext().setAuthentication(auth);

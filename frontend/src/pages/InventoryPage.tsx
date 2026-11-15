@@ -8,11 +8,13 @@ import { StockStatusTag } from '../components/StatusTags';
 import ItemDrawer from '../components/ItemDrawer';
 import { useFetch } from '../utils/useFetch';
 import { download } from '../api/client';
-import type { Category, Item, Supplier } from '../api/types';
+import type { Category, Item, StockStatus, Supplier } from '../api/types';
 import { fmtMoney, fmtMoneyShort, fmtNumber, normalize } from '../utils/format';
 import { useAuth } from '../auth/AuthContext';
 
-function StockBar({ item }: { item: Item }) {
+interface StockLike { currentStock: number; minStock: number; maxStock?: number; stockStatus: StockStatus }
+
+function StockBar({ item }: { item: StockLike }) {
   const cap = item.maxStock ?? Math.max(item.minStock * 4, item.currentStock, 1);
   const pct = Math.min(100, Math.round((item.currentStock / cap) * 100));
   const color = item.stockStatus === 'LOW' ? '#e34948' : item.stockStatus === 'OVER' ? '#6250d6' : '#1baf7a';
@@ -24,7 +26,9 @@ function StockBar({ item }: { item: Item }) {
 }
 
 export default function InventoryPage() {
-  const { canSeeValues } = useAuth();
+  const { canSeeValues, scopeBranchId, scopeLabel, branches } = useAuth();
+  // Kế toán xem "Tất cả cơ sở": hiển thị tồn của từng cơ sở cạnh nhau
+  const perBranch = !scopeBranchId && branches.length > 1;
   const [params] = useSearchParams();
   const { data, loading } = useFetch<Item[]>('/items', { active: true });
   const { data: categories } = useFetch<Category[]>('/categories');
@@ -47,7 +51,7 @@ export default function InventoryPage() {
 
   return (
     <>
-      <PageHeader title="Tồn kho" subtitle="Số lượng tồn của từng mặt hàng theo thời gian thực (cập nhật sau mỗi phiếu nhập, doanh số POS và điều chỉnh kiểm kê)"
+      <PageHeader title={`Tồn kho · ${scopeLabel}`} subtitle="Số lượng tồn của từng mặt hàng theo thời gian thực (cập nhật sau mỗi phiếu nhập, doanh số POS và điều chỉnh kiểm kê)"
         extra={<>
           <Button icon={<FileExcelOutlined />} onClick={() => download('/reports/ton-kho/export', { format: 'xlsx' })}>Xuất Excel</Button>
           <Button icon={<FilePdfOutlined />} onClick={() => download('/reports/ton-kho/export', { format: 'pdf' })}>Xuất PDF</Button>
@@ -67,27 +71,47 @@ export default function InventoryPage() {
           <Segmented value={status} onChange={(v) => setStatus(v as string)}
             options={[{ label: 'Tất cả', value: 'all' }, { label: 'Tồn thấp', value: 'LOW' }, { label: 'Vượt mức', value: 'OVER' }, { label: 'Bình thường', value: 'NORMAL' }]} />
         </div>
-        <Table<Item> rowKey="id" loading={loading} dataSource={rows} scroll={{ x: 1000 }}
+        <Table<Item> rowKey="id" loading={loading} dataSource={rows} scroll={{ x: perBranch ? 1100 + branches.length * 120 : 1000 }}
           pagination={{ pageSize: 25, hideOnSinglePage: true }}
           rowClassName={(r) => `row-clickable ${r.currentStock === 0 ? 'row-danger' : r.stockStatus === 'LOW' ? 'row-warn' : ''}`}
           onRow={(r) => ({ onClick: () => setViewing(r.id) })}
           locale={{ emptyText: 'Không tìm thấy mặt hàng phù hợp' }}
           summary={() => (
             <Table.Summary.Row>
-              <Table.Summary.Cell index={0} colSpan={4}><b>Tổng cộng ({rows.length} mặt hàng)</b></Table.Summary.Cell>
-              <Table.Summary.Cell index={4}><b>{fmtNumber(totalQty)}</b></Table.Summary.Cell>
-              <Table.Summary.Cell index={5} colSpan={canSeeValues ? 2 : 2} />
-              {canSeeValues && <Table.Summary.Cell index={7} align="right"><b>{fmtMoney(totalValue)}</b></Table.Summary.Cell>}
+              <Table.Summary.Cell index={0} colSpan={perBranch ? 3 : 4}><b>Tổng cộng ({rows.length} mặt hàng)</b></Table.Summary.Cell>
+              {perBranch && branches.map((b, i) => (
+                <Table.Summary.Cell key={b.id} index={3 + i}>
+                  <b>{fmtNumber(rows.reduce((t, it) => t + (it.stocks.find((x) => x.branchId === b.id)?.currentStock ?? 0), 0))}</b>
+                </Table.Summary.Cell>
+              ))}
+              <Table.Summary.Cell index={perBranch ? 3 + branches.length : 4}><b>{fmtNumber(totalQty)}</b></Table.Summary.Cell>
+              <Table.Summary.Cell index={perBranch ? 4 + branches.length : 5} colSpan={perBranch ? 1 : 2} />
+              {canSeeValues && <Table.Summary.Cell index={perBranch ? 5 + branches.length : 7} colSpan={perBranch ? 1 : 1} />}
+              {canSeeValues && <Table.Summary.Cell index={perBranch ? 6 + branches.length : 8} align="right"><b>{fmtMoney(totalValue)}</b></Table.Summary.Cell>}
             </Table.Summary.Row>
           )}
           columns={[
             { title: 'Mã hàng', dataIndex: 'code', width: 120, render: (v) => <b>{v}</b> },
             { title: 'Mặt hàng', dataIndex: 'name', render: (v, r) => <>{v}<div className="muted small">{r.category.name} · {r.supplier?.name ?? '—'}</div></> },
             { title: 'ĐVT', dataIndex: 'unit', width: 70 },
-            { title: 'Mốc / tối đa', width: 110, render: (_, r) => `${r.minStock} / ${r.maxStock ?? '—'}` },
-            { title: 'Tồn kho', dataIndex: 'currentStock', width: 190, sorter: (a, b) => a.currentStock - b.currentStock, render: (_, r) => <StockBar item={r} /> },
-            { title: 'Trạng thái', width: 140, render: (_, r) => <StockStatusTag status={r.stockStatus} stock={r.currentStock} />,
-              sorter: (a, b) => a.stockStatus.localeCompare(b.stockStatus) },
+            ...(perBranch ? [
+              ...branches.map((b) => ({
+                title: b.name, key: b.id, width: 170,
+                sorter: (x: Item, y: Item) => (x.stocks.find((s) => s.branchId === b.id)?.currentStock ?? 0) - (y.stocks.find((s) => s.branchId === b.id)?.currentStock ?? 0),
+                render: (_: unknown, r: Item) => {
+                  const st = r.stocks.find((x) => x.branchId === b.id);
+                  return st ? <><StockBar item={st} /><div className="muted small">Mốc {st.minStock}{st.stockStatus !== 'NORMAL' && <> · <StockStatusTag status={st.stockStatus} stock={st.currentStock} /></>}</div></> : '—';
+                },
+              })),
+              { title: 'Tổng tồn', dataIndex: 'currentStock', width: 100, align: 'right' as const, render: (v: number) => <b>{fmtNumber(v)}</b>,
+                sorter: (a: Item, b: Item) => a.currentStock - b.currentStock },
+              { title: 'Trạng thái', width: 140, render: (_: unknown, r: Item) => <StockStatusTag status={r.stockStatus} stock={r.currentStock} /> },
+            ] : [
+              { title: 'Mốc / tối đa', width: 110, render: (_: unknown, r: Item) => `${r.minStock} / ${r.maxStock ?? '—'}` },
+              { title: 'Tồn kho', dataIndex: 'currentStock', width: 190, sorter: (a: Item, b: Item) => a.currentStock - b.currentStock, render: (_: unknown, r: Item) => <StockBar item={r} /> },
+              { title: 'Trạng thái', width: 140, render: (_: unknown, r: Item) => <StockStatusTag status={r.stockStatus} stock={r.currentStock} />,
+                sorter: (a: Item, b: Item) => a.stockStatus.localeCompare(b.stockStatus) },
+            ]),
             ...(canSeeValues ? [
               { title: 'Giá vốn', dataIndex: 'lastCost', width: 120, align: 'right' as const, render: fmtMoney },
               { title: 'Giá trị tồn', dataIndex: 'stockValue', width: 140, align: 'right' as const, render: fmtMoney,

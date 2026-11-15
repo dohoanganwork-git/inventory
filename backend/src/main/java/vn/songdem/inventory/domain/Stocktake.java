@@ -25,6 +25,10 @@ public class Stocktake {
     @Column(nullable = false, unique = true, length = 30)
     private String code;
 
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "branch_id", nullable = false)
+    private Branch branch;
+
     @Column(name = "stocktake_date", nullable = false)
     private LocalDate stocktakeDate;
 

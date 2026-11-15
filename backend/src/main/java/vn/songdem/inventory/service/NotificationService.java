@@ -42,6 +42,25 @@ public class NotificationService {
         }
     }
 
+    /** Gửi thông báo cho người dùng có vai trò thuộc một cơ sở. */
+    @Transactional
+    public void notifyBranchRoles(vn.songdem.inventory.domain.Branch branch, Collection<Role> roles, NotificationType type,
+                                  String title, String message, String link) {
+        for (User u : userRepository.findByRoleInAndActiveTrueAndBranchId(roles, branch.getId())) {
+            save(u, type, title, message, link);
+        }
+    }
+
+    private void save(User u, NotificationType type, String title, String message, String link) {
+        Notification n = new Notification();
+        n.setUser(u);
+        n.setType(type);
+        n.setTitle(title);
+        n.setMessage(message != null && message.length() > 1000 ? message.substring(0, 997) + "..." : message);
+        n.setLink(link);
+        repository.save(n);
+    }
+
     @Transactional(readOnly = true)
     public List<NotificationDto> list(String userId, int limit) {
         return repository.findByUserIdOrderByCreatedAtDesc(userId, PageRequest.of(0, limit)).stream().map(NotificationDto::of).toList();

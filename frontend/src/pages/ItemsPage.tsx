@@ -14,7 +14,7 @@ import { fmtMoney, normalize } from '../utils/format';
 import { useAuth } from '../auth/AuthContext';
 
 export default function ItemsPage() {
-  const { hasRole } = useAuth();
+  const { hasRole, scopeBranchId } = useAuth();
   const isManager = hasRole('MANAGER');
   const [params] = useSearchParams();
   const { data, loading, reload } = useFetch<Item[]>('/items');
@@ -81,7 +81,9 @@ export default function ItemsPage() {
             { title: 'Loại hàng', dataIndex: ['category', 'name'], width: 130 },
             { title: 'Nhà cung cấp', dataIndex: ['supplier', 'name'], width: 160, render: (v) => v ?? '—' },
             { title: 'ĐVT', dataIndex: 'unit', width: 65 },
-            { title: 'Tồn', dataIndex: 'currentStock', width: 85, align: 'right', sorter: (a, b) => a.currentStock - b.currentStock },
+            { title: scopeBranchId ? 'Tồn' : 'Tổng tồn', dataIndex: 'currentStock', width: 85, align: 'right', sorter: (a, b) => a.currentStock - b.currentStock,
+              render: (v, r) => (scopeBranchId || r.stocks.length < 2 ? v
+                : <Tooltip title={r.stocks.map((x) => `${x.branchName}: ${x.currentStock}`).join(' · ')}><span className="dotted">{v}</span></Tooltip>) },
             { title: 'Mốc', dataIndex: 'minStock', width: 65, align: 'right' },
             { title: 'Giá bán', dataIndex: 'salePrice', width: 110, align: 'right', render: fmtMoney },
             { title: 'Trạng thái', width: 140, render: (_, r) => (r.active ? <StockStatusTag status={r.stockStatus} stock={r.currentStock} /> : <ActiveTag active={false} />) },

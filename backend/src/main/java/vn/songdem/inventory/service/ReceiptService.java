@@ -34,7 +34,7 @@ public class ReceiptService {
     private final AuditService auditService;
     private final NotificationService notificationService;
 
-    public record ReceiptFilter(LocalDate from, LocalDate to, String supplierId, String itemId, String status,
+    public record ReceiptFilter(String branchId, LocalDate from, LocalDate to, String supplierId, String itemId, String status,
                                 String debtStatus, String q, Boolean openDebtOnly) {}
 
     // ---------- Truy vấn ----------
@@ -45,6 +45,7 @@ public class ReceiptService {
             List<Predicate> ps = new ArrayList<>();
             if (f.from() != null) ps.add(cb.greaterThanOrEqualTo(root.get("receiptDate"), f.from()));
             if (f.to() != null) ps.add(cb.lessThanOrEqualTo(root.get("receiptDate"), f.to()));
+            if (f.branchId() != null) ps.add(cb.equal(root.get("branch").get("id"), f.branchId()));
             if (f.supplierId() != null && !f.supplierId().isBlank()) ps.add(cb.equal(root.get("supplier").get("id"), f.supplierId()));
             if (f.status() != null && !f.status().isBlank()) ps.add(cb.equal(root.get("status"), DocStatus.valueOf(f.status())));
             if (f.debtStatus() != null && !f.debtStatus().isBlank()) {
@@ -74,8 +75,21 @@ public class ReceiptService {
     }
 
     @Transactional(readOnly = true)
-    public ReceiptDto get(String id, boolean withDebt) {
-        return toDto(find(id), withDebt, true);
+    public ReceiptDto get(String id, boolean withDebt, String scopeBranchId) {
+        GoodsReceipt r = find(id);
+        checkScope(r, scopeBranchId);
+        return toDto(r, withDebt, true);
+    }
+
+    /** Quản lý, Nhân viên chỉ truy cập phiếu của cơ sở mình. */
+    private static void checkScope(GoodsReceipt r, String scopeBranchId) {
+        if (scopeBranchId != null && !r.getBranch().getId().equals(scopeBranchId)) {
+            throw ApiException.notFound("Không tìm thấy phiếu nhập tại cơ sở của bạn");
+        }
+    }
+
+    private static String scopeOf(User actor) {
+        return actor.getBranch() == null ? null : actor.getBranch().getId();
     }
 
     public GoodsReceipt find(String id) {
@@ -100,7 +114,7 @@ public class ReceiptService {
         int totalQty = r.getLines().stream().mapToInt(GoodsReceiptLine::getQuantity).sum();
         boolean overdue = withDebt && r.getStatus() == DocStatus.ACTIVE && r.getDueDate() != null
                 && r.getRemainingAmount().signum() > 0 && r.getDueDate().isBefore(LocalDate.now());
-        return new ReceiptDto(r.getId(), r.getCode(), RefDto.of(r.getSupplier()), r.getInvoiceNo(), r.getReceiptDate(), r.getDueDate(),
+        return new ReceiptDto(r.getId(), r.getCode(), RefDto.of(r.getBranch()), RefDto.of(r.getSupplier()), r.getInvoiceNo(), r.getReceiptDate(), r.getDueDate(),
                 r.getTotalAmount(), withDebt ? r.getPaidAmount() : null, withDebt ? r.getRemainingAmount() : null,
                 withDebt ? r.getDebtStatus().name() : null, r.getStatus().name(),
                 withDebt ? r.getReconcileStatus().name() : null, withDebt ? r.getReconcileNote() : null,
@@ -112,7 +126,7 @@ public class ReceiptService {
     public PaymentDto paymentDto(Payment p) {
         GoodsReceipt r = p.getReceipt();
         boolean locked = debtReconRepository.isDateLocked(r.getSupplier().getId(), p.getPaidAt());
-        return new PaymentDto(p.getId(), p.getCode(), r.getId(), r.getCode(), r.getInvoiceNo(), RefDto.of(r.getSupplier()),
+        return new PaymentDto(p.getId(), p.getCode(), r.getId(), r.getCode(), r.getInvoiceNo(), RefDto.of(r.getBranch()), RefDto.of(r.getSupplier()),
                 p.getAmount(), p.getPaidAt(), p.getMethod(), FileDto.of(p.getEvidenceFile()), p.getStatus().name(),
                 p.getNote(), p.getCancelReason(), UserRef.of(p.getCreatedBy()), p.getCreatedAt(), locked);
     }
@@ -148,6 +162,8 @@ public class ReceiptService {
 
     @Transactional
     public ReceiptDto create(ReceiptRequest req, MultipartFile invoiceFile, User actor) {
+        Branch branch = actor.getBranch();
+        if (branch == null) throw ApiException.forbidden("Tài khoản chưa được gán cơ sở, không thể lập phiếu nhập");
         Supplier supplier = supplierRepository.findById(req.supplierId())
                 .orElseThrow(() -> ApiException.badRequest("Nhà cung cấp không tồn tại"));
         if (!supplier.isActive()) throw ApiException.badRequest("Nhà cung cấp \"" + supplier.getName() + "\" đã ngừng hợp tác");
@@ -162,6 +178,7 @@ public class ReceiptService {
 
         GoodsReceipt r = new GoodsReceipt();
         r.setCode(CodeGenerator.next("PN", req.receiptDate(), receiptRepository::countByCodeStartingWith));
+        r.setBranch(branch);
         r.setSupplier(supplier);
         r.setInvoiceNo(invoiceNo);
         r.setReceiptDate(req.receiptDate());
@@ -186,7 +203,7 @@ public class ReceiptService {
             l.setLineAmount(pl.unitPrice().multiply(BigDecimal.valueOf(pl.quantity())));
             r.getLines().add(l);
             total = total.add(l.getLineAmount());
-            inventoryService.change(batch, pl.item(), pl.quantity(), MovementType.RECEIPT, r.getReceiptDate(),
+            inventoryService.change(batch, inventoryService.stockFor(branch, pl.item()), pl.quantity(), MovementType.RECEIPT, r.getReceiptDate(),
                     "RECEIPT", r.getId(), r.getCode(), "Nhập hàng từ " + supplier.getName(), actor, false);
             pl.item().setLastCost(pl.unitPrice());
         }
@@ -194,8 +211,8 @@ public class ReceiptService {
         recomputeDebt(r);
         inventoryService.finish(batch, "nhập hàng");
         notificationService.notifyRoles(EnumSet.of(Role.ACCOUNTANT), NotificationType.DEBT,
-                "Công nợ mới: " + r.getCode(),
-                supplier.getName() + " – hóa đơn " + invoiceNo + ", " + String.format("%,.0f", total) + " đ (chưa thanh toán)",
+                "Công nợ mới: " + r.getCode() + " (" + branch.getCode() + ")",
+                branch.getName() + " · " + supplier.getName() + " – hóa đơn " + invoiceNo + ", " + String.format("%,.0f", total) + " đ (chưa thanh toán)",
                 "/phieu-nhap/" + r.getId());
         return toDto(r, true, true);
     }
@@ -220,11 +237,12 @@ public class ReceiptService {
         }
     }
 
-    private void precheckStock(Map<Item, Integer> deltas) {
+    private void precheckStock(Map<Item, Integer> deltas, Branch branch) {
         List<String> problems = new ArrayList<>();
         deltas.forEach((item, d) -> {
-            if (item.getCurrentStock() + d < 0) {
-                problems.add(item.getName() + ": tồn hiện tại " + item.getCurrentStock() + ", thay đổi " + d);
+            int cur = inventoryService.stockFor(branch, item).getCurrentStock();
+            if (cur + d < 0) {
+                problems.add(item.getName() + ": tồn hiện tại " + cur + ", thay đổi " + d);
             }
         });
         if (!problems.isEmpty()) {
@@ -236,6 +254,7 @@ public class ReceiptService {
     public ReceiptDto update(String id, ReceiptRequest req, User actor) {
         if (TextUtil.isBlank(req.reason())) throw ApiException.badRequest("Vui lòng nhập lý do chỉnh sửa");
         GoodsReceipt r = find(id);
+        checkScope(r, scopeOf(actor));
         ensureEditable(r);
         Supplier supplier = supplierRepository.findById(req.supplierId())
                 .orElseThrow(() -> ApiException.badRequest("Nhà cung cấp không tồn tại"));
@@ -258,13 +277,13 @@ public class ReceiptService {
             int d = newQty.getOrDefault(e.getKey(), 0) - oldQty.getOrDefault(e.getKey(), 0);
             if (d != 0) deltas.put(e.getValue(), d);
         }
-        precheckStock(deltas);
+        precheckStock(deltas, r.getBranch());
 
         StringBuilder detail = new StringBuilder();
         detail.append("Tổng tiền: ").append(String.format("%,.0f", r.getTotalAmount()));
         var batch = inventoryService.batch();
         for (var e : deltas.entrySet()) {
-            inventoryService.change(batch, e.getKey(), e.getValue(), MovementType.RECEIPT_EDIT, req.receiptDate(),
+            inventoryService.change(batch, inventoryService.stockFor(r.getBranch(), e.getKey()), e.getValue(), MovementType.RECEIPT_EDIT, req.receiptDate(),
                     "RECEIPT", r.getId(), r.getCode(), "Sửa phiếu nhập: " + req.reason(), actor, false);
             detail.append("; ").append(e.getKey().getName()).append(" ").append(e.getValue() > 0 ? "+" : "").append(e.getValue());
         }
@@ -301,12 +320,13 @@ public class ReceiptService {
     public ReceiptDto cancel(String id, String reason, User actor) {
         if (TextUtil.isBlank(reason)) throw ApiException.badRequest("Vui lòng nhập lý do hủy phiếu");
         GoodsReceipt r = find(id);
+        checkScope(r, scopeOf(actor));
         ensureEditable(r);
         Map<Item, Integer> deltas = new LinkedHashMap<>();
         r.getLines().forEach(l -> deltas.merge(l.getItem(), -l.getQuantity(), Integer::sum));
-        precheckStock(deltas);
+        precheckStock(deltas, r.getBranch());
         var batch = inventoryService.batch();
-        deltas.forEach((item, d) -> inventoryService.change(batch, item, d, MovementType.RECEIPT_CANCEL, r.getReceiptDate(),
+        deltas.forEach((item, d) -> inventoryService.change(batch, inventoryService.stockFor(r.getBranch(), item), d, MovementType.RECEIPT_CANCEL, r.getReceiptDate(),
                 "RECEIPT", r.getId(), r.getCode(), "Hủy phiếu nhập: " + reason, actor, false));
         r.setStatus(DocStatus.CANCELLED);
         r.setCancelledBy(actor);

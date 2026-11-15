@@ -17,7 +17,7 @@ import { roleLabel } from '../utils/labels';
 interface Task { text: string; to: string; tone: 'danger' | 'warning' | 'info'; icon: JSX.Element }
 
 export default function DashboardPage() {
-  const { user, hasRole, canSeeValues } = useAuth();
+  const { user, hasRole, canSeeValues, scopeLabel, scopeBranchId } = useAuth();
   const nav = useNavigate();
   const { data, loading } = useFetch<Dashboard>('/dashboard');
 
@@ -49,7 +49,7 @@ export default function DashboardPage() {
       <div className="page-header">
         <div>
           <Typography.Title level={3} style={{ margin: 0 }}>{greet}, {user?.fullName}</Typography.Title>
-          <div className="page-subtitle"><CalendarOutlined /> {dayjs().format('dddd, DD/MM/YYYY')} · Vai trò: {roleLabel[user?.role ?? '']}</div>
+          <div className="page-subtitle"><CalendarOutlined /> {dayjs().format('dddd, DD/MM/YYYY')} · Vai trò: {roleLabel[user?.role ?? '']} · Đang xem: <b>{scopeLabel}</b></div>
         </div>
         <Space wrap>
           {hasRole('STAFF', 'MANAGER') && <Button type="primary" icon={<ImportOutlined />} onClick={() => nav('/phieu-nhap/tao')}>Tạo phiếu nhập</Button>}
@@ -134,11 +134,12 @@ export default function DashboardPage() {
         <Col xs={24} xl={12}>
           <Card className="section-card" title="Mặt hàng cần bổ sung"
             extra={hasRole('STAFF', 'MANAGER') && <Button type="link" onClick={() => nav('/canh-bao')}>Xem tất cả <RightOutlined /></Button>}>
-            <Table<Item> size="small" rowKey="id" pagination={false} dataSource={data.lowStockItems}
+            <Table<Item> size="small" rowKey={(r) => r.id + (r.stocks[0]?.branchId ?? '')} pagination={false} dataSource={data.lowStockItems}
               locale={{ emptyText: 'Không có mặt hàng nào dưới mốc cảnh báo' }}
               scroll={{ x: 460 }}
               columns={[
-                { title: 'Mặt hàng', dataIndex: 'name', render: (v, r) => <><div>{v}</div><div className="muted small">{r.supplier?.name}</div></> },
+                { title: 'Mặt hàng', dataIndex: 'name', render: (v, r) => <><div>{v}</div><div className="muted small">
+                  {!scopeBranchId && r.stocks[0] ? `${r.stocks[0].branchName} · ` : ''}{r.supplier?.name}</div></> },
                 { title: 'Tồn', dataIndex: 'currentStock', align: 'right', width: 70, render: (v, r) => <b>{v} <span className="muted small">{r.unit}</span></b> },
                 { title: 'Mốc', dataIndex: 'minStock', align: 'right', width: 60 },
                 { title: 'Trạng thái', width: 120, render: (_, r) => <StockStatusTag status={r.stockStatus} stock={r.currentStock} /> },

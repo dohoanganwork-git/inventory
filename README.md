@@ -1,8 +1,16 @@
 # Ứng dụng web quản lý tồn kho và nhà cung cấp – Công ty TNHH Sông Đêm
 
 Sản phẩm của khóa luận tốt nghiệp **“Xây dựng ứng dụng web quản lý tồn kho và nhà cung cấp cho Công ty TNHH Sông Đêm”**
-(Đỗ Hoàng An – 65A.HTQL, Trường Công nghệ – ĐH Kinh tế Quốc dân). Hệ thống phục vụ cơ sở **LongWaits Jazz Club**
-(số 5 Nguyễn Quang Bích, Hoàn Kiếm, Hà Nội) – nơi nhập đồ uống đóng lon/chai, rượu, bia, merchandise về để bán lại.
+(Đỗ Hoàng An – 65A.HTQL, Trường Công nghệ – ĐH Kinh tế Quốc dân). Hệ thống phục vụ **hai cơ sở LongWaits Jazz Club**:
+Cơ sở 1 (số 5 Nguyễn Quang Bích, Hoàn Kiếm, Hà Nội) và Cơ sở 2 (giả định cùng mô hình kinh doanh) – nơi nhập đồ uống
+đóng lon/chai, rượu, bia, merchandise về để bán lại.
+
+> **Nâng cấp từ phiên bản 1 cơ sở:** cấu trúc CSDL đã thay đổi (tồn kho tách theo cơ sở). Hãy tạo lại CSDL rồi chạy lại backend
+> (dữ liệu mẫu tự tạo lại). Nếu quên, backend sẽ dừng và in hướng dẫn này:
+> ```sql
+> DROP DATABASE kho_songdem;
+> CREATE DATABASE kho_songdem CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+> ```
 
 ## Công nghệ (theo Chương 2)
 
@@ -21,6 +29,10 @@ Kiến trúc 3 tầng: trình duyệt (React) → RESTful API (Spring Boot: Cont
 
 Phân quyền theo 3 vai trò: **Quản lý**, **Nhân viên**, **Kế toán**. Nhân viên chỉ xem số lượng; số liệu giá trị và công nợ chỉ hiển thị với Quản lý và Kế toán.
 
+**Hai cơ sở:** danh mục (loại hàng, mặt hàng, nhà cung cấp) dùng chung; tồn kho, mốc cảnh báo, phiếu nhập, doanh số POS và kiểm kê
+lưu riêng từng cơ sở. Quản lý, Nhân viên thuộc một cơ sở và chỉ thao tác dữ liệu cơ sở đó (máy chủ kiểm tra trong mọi yêu cầu);
+Kế toán không gắn cơ sở, xem cả hai và chọn cơ sở xem ở góc trên màn hình. Kỳ đối soát công nợ gộp phiếu nhập của cả hai cơ sở.
+
 | Nhóm | Use case | Màn hình |
 |---|---|---|
 | Quản lý tài khoản | UC_01 Đăng nhập · UC_02 Đăng xuất · UC_03 Đổi mật khẩu (≥ 8 ký tự, khác mật khẩu cũ) · UC_04 Cập nhật thông tin cá nhân | Đăng nhập, menu người dùng, *Tài khoản của tôi* |
@@ -34,27 +46,31 @@ Phân quyền theo 3 vai trò: **Quản lý**, **Nhân viên**, **Kế toán**. 
 | Tồn kho | UC_18 Xem tồn kho theo thời gian thực (lọc theo loại, NCC, trạng thái tồn; thẻ kho từng mặt hàng) | *Tồn kho*, *Mặt hàng* |
 | Kiểm kê & đối soát kho | UC_19 Tải file tồn thực tế + file hỏng/hủy · UC_20 Thay file / gửi file kiểm kê lại · UC_21 Xem kết quả đối soát · UC_22 Xác nhận điều chỉnh (toàn bộ hoặc một phần) · UC_23 Yêu cầu kiểm kê lại | *Kiểm kê & đối soát kho* |
 | Cảnh báo | UC_24 Thiết lập mốc cảnh báo (và mức tồn tối đa) · UC_25 Xem cảnh báo tồn thấp, hết hàng, tồn vượt mức, bán vượt tồn + thông báo (chuông) | *Cảnh báo tồn kho*, chuông thông báo |
-| Báo cáo | UC_26: Giá trị tồn kho · Nhập – xuất – tồn · Tiêu thụ (kèm hàng không bán được) · Công nợ NCC · Kiểm kê & tỉ lệ chính xác kho. Xuất **Excel** và **PDF** | *Báo cáo thống kê* |
+| Báo cáo | UC_26: Giá trị tồn kho · Nhập – xuất – tồn · Tiêu thụ (kèm hàng không bán được) · Công nợ NCC · Kiểm kê & tỉ lệ chính xác kho, lọc theo cơ sở. Xuất **Excel** và **PDF** | *Báo cáo thống kê* |
+| So sánh 2 cơ sở | UC_27 So sánh mặt hàng bán chạy theo tuần/tháng (xếp hạng từng cơ sở, đồng hạng, chênh lệch, cảnh báo thiếu ngày dữ liệu) · UC_28 Tỉ lệ khách mua = số hóa đơn có mặt hàng ÷ tổng hóa đơn × 100% (Quản lý, Kế toán) | *So sánh 2 cơ sở* |
 
 Nguyên tắc nghiệp vụ quan trọng:
 - **Tồn kho chỉ thay đổi khi Quản lý xác nhận** kết quả kiểm kê; file kiểm kê của Nhân viên chỉ dùng để đối chiếu.
   Chênh lệch = Thực tế − (Sổ sách − Hỏng/hủy). Mỗi thời điểm chỉ có một đợt kiểm kê đang mở.
-- Phải nhập doanh số POS đến ngày trước ngày kiểm kê. Không nhập được doanh số của ngày đã kiểm kê hoàn tất.
+- Phải nhập doanh số POS đến ngày trước ngày kiểm kê. Không nhập được doanh số của ngày đã kiểm kê hoàn tất (tính riêng từng cơ sở).
+- File POS theo từng dòng hóa đơn; mỗi mã hóa đơn là một lượt khách. Chặn nhập trùng ngày và trùng mã hóa đơn tại cùng cơ sở.
 - Mọi biến động tồn được ghi vào **thẻ kho**: Tồn cuối kỳ = Tồn đầu kỳ + Nhập − Xuất + Điều chỉnh.
 - Khoản thanh toán thuộc kỳ đối soát đã hoàn tất sẽ bị khóa (phải mở lại kỳ mới sửa được).
 - Tệp tải lên (hợp đồng, minh chứng, file POS, file kiểm kê) lưu trong MySQL để không mất khi máy chủ khởi động lại.
 
 ## Tài khoản dùng thử
 
-Khi CSDL trống, hệ thống tự tạo dữ liệu mẫu cho 35 ngày gần nhất: 19 mặt hàng (bia Tê Tê, Thơm Brewing, Hanoi Cider, vang Bewine,
+Khi CSDL trống, hệ thống tự tạo dữ liệu mẫu 2 cơ sở cho 35 ngày gần nhất (Cơ sở 2 có thói quen mua khác Cơ sở 1 để so sánh): 19 mặt hàng (bia Tê Tê, Thơm Brewing, Hanoi Cider, vang Bewine,
 Riesling, Vistana, Junbuncha, Bundaberg, CD, USB Nàng Thơ, túi tote…), 8 nhà cung cấp, phiếu nhập, doanh số POS hằng ngày, thanh toán,
 3 đợt kiểm kê (1 đợt đang chờ Quản lý xem xét) và 2 kỳ đối soát công nợ. Thông tin liên hệ và tên người dùng là dữ liệu giả lập.
 
 | Vai trò | Tên đăng nhập | Mật khẩu |
 |---|---|---|
-| Quản lý | `quanly` | `songdem123` |
-| Nhân viên | `nhanvien` | `songdem123` |
-| Kế toán | `ketoan` | `songdem123` |
+| Quản lý – Cơ sở 1 | `quanly` | `songdem123` |
+| Nhân viên – Cơ sở 1 | `nhanvien` | `songdem123` |
+| Quản lý – Cơ sở 2 | `quanly2` | `songdem123` |
+| Nhân viên – Cơ sở 2 | `nhanvien2` | `songdem123` |
+| Kế toán (cả hai cơ sở) | `ketoan` | `songdem123` |
 
 Tắt dữ liệu mẫu bằng biến môi trường `SEED_DATA=false` (khi đó cần tạo tài khoản Quản lý đầu tiên trực tiếp trong CSDL hoặc bật seed một lần rồi đổi mật khẩu).
 
@@ -115,7 +131,7 @@ Tên cột không phân biệt hoa thường/dấu.
 
 | File | Cột bắt buộc | Cột tùy chọn |
 |---|---|---|
-| Doanh số POS | Mã hàng POS, Số lượng | Tên hàng, Đơn giá / Thành tiền |
+| Doanh số POS (một ngày, một cơ sở) | Mã hóa đơn, Ngày bán (dd/MM/yyyy), Mã hàng POS, Số lượng, Đơn giá | Tên hàng, Thành tiền |
 | Kiểm kê tồn thực tế | Mã hàng (hoặc mã POS), Số lượng thực tế | Tên hàng |
 | Hỏng / hủy | Mã hàng, Số lượng hỏng/hủy, Lý do | |
 | Hóa đơn NCC (đối soát) | Số hóa đơn, Số tiền | Ngày hóa đơn, Đã thanh toán |

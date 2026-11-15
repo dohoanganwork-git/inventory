@@ -34,7 +34,7 @@ import java.time.LocalDate;
 import java.util.*;
 
 /**
- * Tạo dữ liệu mẫu cho cơ sở LongWaits Jazz Club khi CSDL còn trống.
+ * Tạo dữ liệu mẫu cho hai cơ sở LongWaits Jazz Club khi CSDL còn trống.
  * Dữ liệu được tạo qua các service nghiệp vụ để tồn kho, thẻ kho và công nợ luôn nhất quán.
  * Thông tin liên hệ nhà cung cấp và tên người dùng là dữ liệu giả lập phục vụ demo.
  */
@@ -43,7 +43,8 @@ import java.util.*;
 @RequiredArgsConstructor
 public class DataSeeder implements CommandLineRunner {
     private final UserRepository userRepository;
-    private final ItemRepository itemRepository;
+    private final BranchRepository branchRepository;
+    private final ItemStockRepository stockRepository;
     private final NotificationRepository notificationRepository;
     private final PasswordEncoder passwordEncoder;
     private final CatalogService catalogService;
@@ -67,25 +68,56 @@ public class DataSeeder implements CommandLineRunner {
     private final Map<String, ItemSeed> seeds = new LinkedHashMap<>();
     private final Random rnd = new Random(2026);
 
+    /** Dữ liệu vận hành của một cơ sở trong kịch bản mẫu. */
+    private record Site(Branch branch, User manager, User staff, String invoicePrefix, Map<String, Double> rateFactor,
+                        Set<String> neglected, int weekdayGuests, int weekendGuests) {}
+
     @Override
     public void run(String... args) {
         if (!enabled || userRepository.count() > 0) return;
         log.info("Đang tạo dữ liệu mẫu...");
-        User manager = user("quanly", "Trần Minh Quân", Role.MANAGER, "quanly@example.com", "0900000001", true);
-        User staff = user("nhanvien", "Lê Thu Hà", Role.STAFF, "nhanvien@example.com", "0900000002", true);
-        User accountant = user("ketoan", "Phạm Ngọc Anh", Role.ACCOUNTANT, "ketoan@example.com", "0900000003", true);
-        user("nhanvien2", "Đỗ Văn Bình", Role.STAFF, null, "0900000004", true);
-        user("nhanvien.cu", "Nguyễn Thị Cúc", Role.STAFF, null, null, false);
+        Branch cs1 = branch("CS1", "Cơ sở 1", "Số 5 phố Nguyễn Quang Bích, phường Hoàn Kiếm, Hà Nội");
+        Branch cs2 = branch("CS2", "Cơ sở 2", "Cơ sở giả định – cùng mô hình kinh doanh với Cơ sở 1");
+        User manager = user("quanly", "Trần Minh Quân", Role.MANAGER, cs1, "quanly@example.com", "0900000001", true);
+        User staff = user("nhanvien", "Lê Thu Hà", Role.STAFF, cs1, "nhanvien@example.com", "0900000002", true);
+        User manager2 = user("quanly2", "Ngô Hải Yến", Role.MANAGER, cs2, "quanly2@example.com", "0900000005", true);
+        User staff2 = user("nhanvien2", "Đỗ Văn Bình", Role.STAFF, cs2, "nhanvien2@example.com", "0900000004", true);
+        User accountant = user("ketoan", "Phạm Ngọc Anh", Role.ACCOUNTANT, null, "ketoan@example.com", "0900000003", true);
+        user("nhanvien.cu", "Nguyễn Thị Cúc", Role.STAFF, cs1, null, null, false);
 
         categories(manager);
         suppliers(manager);
-        items(manager);
-        timeline(manager, staff, accountant);
-        log.info("Đã tạo dữ liệu mẫu. Tài khoản demo: quanly / nhanvien / ketoan – mật khẩu: {}", DEMO_PASSWORD);
+        items(manager, cs2);
+        // Cơ sở 2: khách chuộng rượu vang và kombucha hơn, bán ít bia thủ công và đĩa nhạc hơn Cơ sở 1.
+        Map<String, Double> f2 = new HashMap<>();
+        for (ItemSeed sd : seeds.values()) {
+            f2.put(sd.code(), switch (sd.cat()) {
+                case "RUOU" -> 1.7;
+                case "DOCHAI" -> sd.code().startsWith("JBC") ? 1.6 : 1.1;
+                case "BIA" -> sd.code().equals("THOM-WIT") ? 1.3 : 0.65;
+                case "MERCH" -> sd.code().equals("TOTE-LW") ? 1.1 : 0.5;
+                default -> 0.9;
+            });
+        }
+        Site s1 = new Site(cs1, manager, staff, "HD1", Map.of(), Set.of("RIESLING", "USB-NANGTHO", "BDB-PINK", "CD-CELLO"), 26, 44);
+        Site s2 = new Site(cs2, manager2, staff2, "HD2", f2, Set.of("CD-MUSE", "HNC-DAO"), 20, 34);
+        timeline(s1, s2, accountant);
+        log.info("Đã tạo dữ liệu mẫu 2 cơ sở. Tài khoản demo: quanly, nhanvien (Cơ sở 1) / quanly2, nhanvien2 (Cơ sở 2) / ketoan – mật khẩu: {}",
+                DEMO_PASSWORD);
     }
 
-    private User user(String username, String name, Role role, String email, String phone, boolean active) {
+    private Branch branch(String code, String name, String address) {
+        Branch b = new Branch();
+        b.setCode(code);
+        b.setName(name);
+        b.setAddress(address);
+        b.setActive(true);
+        return branchRepository.save(b);
+    }
+
+    private User user(String username, String name, Role role, Branch branch, String email, String phone, boolean active) {
         User u = new User();
+        u.setBranch(branch);
         u.setUsername(username);
         u.setFullName(name);
         u.setRole(role);
@@ -125,7 +157,7 @@ public class DataSeeder implements CommandLineRunner {
                     "lienhe." + code.toLowerCase() + "@example.com", "Hà Nội", null, (String) s[4],
                     s[4].equals("Chuyển khoản") ? "Ngân hàng mẫu – STK 0000" + s[3].toString().substring(6) : null,
                     (String) s[5], (LocalDate) s[6], (LocalDate) s[7],
-                    s[5] == null ? null : "Giao hàng tại cơ sở LongWaits, thanh toán trong 30 ngày kể từ ngày nhận hàng.");
+                    s[5] == null ? null : "Giao hàng tại hai cơ sở LongWaits, thanh toán trong 30 ngày kể từ ngày nhận hàng.");
             BytesMultipartFile contract = s[5] == null ? null : new BytesMultipartFile("contractFile", "hop-dong-" + code.toLowerCase() + ".pdf",
                     "application/pdf", pdf("HỢP ĐỒNG CUNG CẤP " + s[5], "Bên A: Công ty TNHH Sông Đêm – LongWaits Jazz Club",
                     "Bên B: " + s[1], "Tài liệu mẫu phục vụ demo hệ thống."));
@@ -133,7 +165,7 @@ public class DataSeeder implements CommandLineRunner {
         }
     }
 
-    private void items(User m) {
+    private void items(User m, Branch cs2) {
         ItemSeed[] list = {
                 new ItemSeed("TT-PALE", "SKU1001", "Bia Tê Tê Craft Beer Pale Ale 330ml", "Chai", "BIA", "TETE", 24, 150, 45000, 95000, 7),
                 new ItemSeed("TT-IPA", "SKU1002", "Bia Tê Tê Craft Beer IPA 330ml", "Chai", "BIA", "TETE", 24, 150, 48000, 105000, 6),
@@ -155,8 +187,10 @@ public class DataSeeder implements CommandLineRunner {
                 new ItemSeed("USB-NANGTHO", "SKU4004", "USB Album Nàng Thơ", "Cái", "MERCH", "LWMERCH", 5, 30, 150000, 300000, 0.5),
                 new ItemSeed("TOTE-LW", "SKU4005", "Túi Tote kỉ niệm LongWaits", "Cái", "MERCH", "LWMERCH", 10, 60, 60000, 150000, 1.2)};
         for (ItemSeed s : list) {
+            // Mốc cảnh báo riêng từng cơ sở: Cơ sở 2 nhỏ hơn với bia, cao hơn với rượu vang.
+            int min2 = s.cat().equals("RUOU") ? s.min() + 4 : s.cat().equals("BIA") ? Math.max(12, s.min() - 6) : s.min();
             var req = new ItemRequest(s.code(), s.pos(), s.name(), s.unit(), categoryIds.get(s.cat()), supplierIds.get(s.sup()),
-                    s.min(), s.max(), BigDecimal.valueOf(s.price()));
+                    s.min(), s.max(), BigDecimal.valueOf(s.price()), List.of(new BranchThreshold(cs2.getId(), min2, s.max())));
             itemIds.put(s.code(), catalogService.createItem(req, m).id());
             seeds.put(s.code(), s);
         }
@@ -174,26 +208,64 @@ public class DataSeeder implements CommandLineRunner {
                 dueDays == null ? null : date.plusDays(dueDays), null, lines, null), null, staff);
     }
 
-    private int stock(String code) {
-        return itemRepository.findById(itemIds.get(code)).orElseThrow().getCurrentStock();
+    private int stock(Branch b, String code) {
+        return stockRepository.findByBranchIdAndItemId(b.getId(), itemIds.get(code)).orElseThrow().getCurrentStock();
     }
 
-    private void sales(User manager, LocalDate d, String overSoldCode) {
+    private ItemSeed pick(Map<String, Double> weights) {
+        double total = weights.values().stream().mapToDouble(Double::doubleValue).sum();
+        double x = rnd.nextDouble() * total;
+        for (var e : weights.entrySet()) {
+            x -= e.getValue();
+            if (x <= 0) return seeds.get(e.getKey());
+        }
+        return seeds.values().iterator().next();
+    }
+
+    /** Doanh số POS cuối ngày theo từng hóa đơn (mỗi hóa đơn là một lượt khách). */
+    private void sales(Site site, LocalDate d, String overSoldCode) {
         boolean weekend = d.getDayOfWeek().getValue() >= 5;
-        StringBuilder csv = new StringBuilder("Mã hàng POS,Tên hàng,Số lượng,Đơn giá\n");
-        int lines = 0;
+        int guests = (int) Math.round((weekend ? site.weekendGuests() : site.weekdayGuests()) * (0.85 + rnd.nextDouble() * 0.3));
+        Map<String, Integer> left = new HashMap<>();
+        Map<String, Double> weights = new LinkedHashMap<>();
         for (ItemSeed s : seeds.values()) {
-            double mean = s.rate() * (weekend ? 1.5 : 0.85);
-            int q = (int) Math.round(Math.max(0, mean + rnd.nextGaussian() * Math.max(0.6, mean * 0.35)));
-            int st = stock(s.code());
-            if (s.code().equals(overSoldCode)) q = st + 2;
-            else q = Math.min(q, st);
-            if (q <= 0) continue;
-            csv.append(s.pos()).append(',').append('"').append(s.name()).append('"').append(',').append(q).append(',').append(s.price()).append('\n');
+            left.put(s.code(), stock(site.branch(), s.code()));
+            weights.put(s.code(), s.rate() * site.rateFactor().getOrDefault(s.code(), 1.0));
+        }
+        StringBuilder csv = new StringBuilder("Mã hóa đơn,Ngày bán,Mã hàng POS,Tên hàng,Số lượng,Đơn giá\n");
+        String day = fmt(d);
+        String prefix = site.invoicePrefix() + "-" + d.toString().replace("-", "") + "-";
+        int lines = 0, inv = 0;
+        for (int g = 0; g < guests; g++) {
+            int n = rnd.nextDouble() < 0.55 ? 1 : rnd.nextDouble() < 0.8 ? 2 : 3;
+            Set<String> chosen = new LinkedHashSet<>();
+            for (int k = 0; k < n * 3 && chosen.size() < n; k++) {
+                ItemSeed s = pick(weights);
+                if (left.get(s.code()) > 0) chosen.add(s.code());
+            }
+            if (chosen.isEmpty()) continue;
+            String code = prefix + String.format("%03d", ++inv);
+            for (String c : chosen) {
+                ItemSeed s = seeds.get(c);
+                int q = s.cat().equals("MERCH") || s.cat().equals("RUOU") ? 1 : rnd.nextDouble() < 0.3 ? 2 : 1;
+                q = Math.min(q, left.get(c));
+                left.merge(c, -q, Integer::sum);
+                csv.append(code).append(',').append(day).append(',').append(s.pos()).append(",\"").append(s.name()).append("\",")
+                   .append(q).append(',').append(s.price()).append('\n');
+                lines++;
+            }
+        }
+        if (overSoldCode != null) {
+            // Hóa đơn bán vượt tồn (POS vẫn bán được do tồn sổ sách lệch thực tế)
+            ItemSeed s = seeds.get(overSoldCode);
+            int q = Math.max(0, left.get(overSoldCode)) + 2;
+            csv.append(prefix).append(String.format("%03d", ++inv)).append(',').append(day).append(',').append(s.pos())
+               .append(",\"").append(s.name()).append("\",").append(q).append(',').append(s.price()).append('\n');
             lines++;
         }
         if (lines == 0) return;
-        salesService.importSales(d, "doanh-so-pos-" + d + ".csv", "text/csv", csv.toString().getBytes(StandardCharsets.UTF_8), manager);
+        salesService.importSales(site.branch(), "doanh-so-pos-" + site.branch().getCode().toLowerCase() + "-" + d + ".csv", "text/csv",
+                csv.toString().getBytes(StandardCharsets.UTF_8), site.manager());
     }
 
     private BytesMultipartFile evidence(String title, BigDecimal amount) {
@@ -208,10 +280,10 @@ public class DataSeeder implements CommandLineRunner {
     }
 
     /** File kiểm kê: lấy tồn sổ sách, chỉnh lệch theo yêu cầu. */
-    private BytesMultipartFile countFile(Map<String, Integer> diff) {
+    private BytesMultipartFile countFile(Branch b, Map<String, Integer> diff) {
         StringBuilder csv = new StringBuilder("Mã hàng,Tên hàng,Số lượng thực tế\n");
         for (ItemSeed s : seeds.values()) {
-            int q = Math.max(0, stock(s.code()) + diff.getOrDefault(s.code(), 0));
+            int q = Math.max(0, stock(b, s.code()) + diff.getOrDefault(s.code(), 0));
             csv.append(s.code()).append(",\"").append(s.name()).append("\",").append(q).append('\n');
         }
         return new BytesMultipartFile("countFile", "kiem-ke-ton-thuc-te.csv", "text/csv", csv.toString().getBytes(StandardCharsets.UTF_8));
@@ -226,10 +298,32 @@ public class DataSeeder implements CommandLineRunner {
         return ((q + step - 1) / step) * step;
     }
 
-    private void timeline(User manager, User staff, User accountant) {
+    /** Nhân viên nhập bổ sung khi mặt hàng của cơ sở chạm mốc cảnh báo. */
+    private void restock(Site site, LocalDate d, List<ReceiptDto> autoReceipts, int[] invoiceSeq) {
+        Map<String, List<Object>> bySupplier = new LinkedHashMap<>();
+        for (ItemSeed s : seeds.values()) {
+            if (site.neglected().contains(s.code())) continue;
+            ItemStock st = stockRepository.findByBranchIdAndItemId(site.branch().getId(), itemIds.get(s.code())).orElseThrow();
+            double rate = s.rate() * site.rateFactor().getOrDefault(s.code(), 1.0);
+            if (st.getCurrentStock() <= st.getMinStock() + (int) Math.ceil(rate * 2)) {
+                int step = s.unit().equals("Chai") || s.unit().equals("Lon") ? 6 : 5;
+                int target = st.getMaxStock() != null ? st.getMaxStock() : st.getMinStock() * 4;
+                int qty = roundUp(Math.max(step, target - st.getCurrentStock() - (int) Math.ceil(rate * 3)), step);
+                bySupplier.computeIfAbsent(s.sup(), k -> new ArrayList<>()).addAll(List.of(s.code(), qty));
+            }
+        }
+        for (var e : bySupplier.entrySet()) {
+            String inv = e.getKey().substring(0, 2) + "-HD" + (invoiceSeq[0]++);
+            autoReceipts.add(receipt(site.staff(), e.getKey(), inv, d, 21, e.getValue().toArray()));
+        }
+    }
+
+    private void timeline(Site s1, Site s2, User accountant) {
         LocalDate t = LocalDate.now();
         LocalDate start = t.minusDays(35);
-        // Nhập hàng ban đầu
+        User staff = s1.staff(), staff2 = s2.staff();
+        Branch cs1 = s1.branch(), cs2 = s2.branch();
+        // Nhập hàng ban đầu cho từng cơ sở
         Map<String, ReceiptDto> r = new LinkedHashMap<>();
         r.put("bw1", receipt(staff, "BEWINE", "BW-0001231", start, 30, "BW-DO", 60, "BW-TRANG", 48));
         r.put("tt1", receipt(staff, "TETE", "TT-2026-0412", start, 30, "TT-PALE", 120, "TT-IPA", 110));
@@ -240,31 +334,24 @@ public class DataSeeder implements CommandLineRunner {
         r.put("vn1", receipt(staff, "VANGNK", "VNK-102233", start, 20, "RIESLING", 24, "VISTANA", 24));
         r.put("lw1", receipt(staff, "LWMERCH", "MD-0042", start, null, "CD-MUSE", 25, "CD-STEREO", 20, "CD-CELLO", 15, "USB-NANGTHO", 18, "TOTE-LW", 50));
 
-        // Một số mặt hàng không được nhập bổ sung để minh họa cảnh báo tồn thấp / hết hàng
-        Set<String> neglected = Set.of("RIESLING", "USB-NANGTHO", "BDB-PINK", "CD-CELLO");
+        r.put("bw2", receipt(staff2, "BEWINE", "BW-0001232", start, 30, "BW-DO", 72, "BW-TRANG", 60));
+        r.put("tt2a", receipt(staff2, "TETE", "TT-2026-0413", start, 30, "TT-PALE", 72, "TT-IPA", 60));
+        r.put("th2", receipt(staff2, "THOM", "THB-55822", start, 30, "THOM-WIT", 100, "THOM-LAG", 60));
+        r.put("hc2", receipt(staff2, "HNCIDER", "HC-778121", start, 15, "HNC-TAO", 80, "HNC-DAO", 40));
+        r.put("bd2", receipt(staff2, "BUNDA", "BD-20260092", start, 30, "BDB-GINGER", 90, "BDB-PINK", 60));
+        r.put("jb2", receipt(staff2, "JUNBUN", "JB-00319", start, 30, "JBC-GUNG", 120, "JBC-CHANHLEO", 120));
+        r.put("vn2", receipt(staff2, "VANGNK", "VNK-102234", start, 20, "RIESLING", 30, "VISTANA", 30));
+        r.put("lw2a", receipt(staff2, "LWMERCH", "MD-0043", start, null, "CD-MUSE", 12, "CD-STEREO", 15, "CD-CELLO", 10, "USB-NANGTHO", 15, "TOTE-LW", 50));
+
         Set<String> latePayers = Set.of("VANGNK", "HNCIDER");
         List<ReceiptDto> autoReceipts = new ArrayList<>();
-        int invoiceSeq = 500;
+        int[] invoiceSeq = {500};
 
         for (LocalDate d = start; d.isBefore(t); d = d.plusDays(1)) {
             long ago = java.time.temporal.ChronoUnit.DAYS.between(d, t);
             if (ago < 35 && ago > 1) {
-                // Nhân viên nhập bổ sung khi mặt hàng chạm mốc cảnh báo
-                Map<String, List<Object>> bySupplier = new LinkedHashMap<>();
-                for (ItemSeed s : seeds.values()) {
-                    if (neglected.contains(s.code())) continue;
-                    int st = stock(s.code());
-                    if (st <= s.min() + (int) Math.ceil(s.rate() * 2)) {
-                        int step = s.unit().equals("Chai") || s.unit().equals("Lon") ? 6 : 5;
-                        int target = s.max() != null ? s.max() : s.min() * 4;
-                        int qty = roundUp(Math.max(step, target - st - (int) Math.ceil(s.rate() * 3)), step);
-                        bySupplier.computeIfAbsent(s.sup(), k -> new ArrayList<>()).addAll(List.of(s.code(), qty));
-                    }
-                }
-                for (var e : bySupplier.entrySet()) {
-                    String inv = e.getKey().substring(0, 2) + "-HD" + (invoiceSeq++);
-                    autoReceipts.add(receipt(staff, e.getKey(), inv, d, 21, e.getValue().toArray()));
-                }
+                restock(s1, d, autoReceipts, invoiceSeq);
+                restock(s2, d, autoReceipts, invoiceSeq);
             }
             for (ReceiptDto ar : autoReceipts) {
                 if (ar.receiptDate().equals(d.minusDays(14)) && !latePayers.contains(ar.supplier().code())) {
@@ -274,46 +361,58 @@ public class DataSeeder implements CommandLineRunner {
             if (ago == 30) {
                 pay(accountant, r.get("bw1"), r.get("bw1").totalAmount(), d);
                 pay(accountant, r.get("th1"), r.get("th1").totalAmount(), d);
+                pay(accountant, r.get("bw2"), r.get("bw2").totalAmount(), d);
             }
             if (ago == 25) {
                 pay(accountant, r.get("tt1"), r.get("tt1").totalAmount(), d);
                 pay(accountant, r.get("jb1"), BigDecimal.valueOf(3_000_000), d);
                 pay(accountant, r.get("lw1"), r.get("lw1").totalAmount(), d);
+                pay(accountant, r.get("tt2a"), r.get("tt2a").totalAmount(), d);
+                pay(accountant, r.get("th2"), r.get("th2").totalAmount(), d);
             }
             if (ago == 22) {
                 r.put("tt2", receipt(staff, "TETE", "TT-2026-0498", d, 30, "TT-PALE", 36, "TT-IPA", 24));
             }
             if (ago == 14) {
-                // Kiểm kê tuần: lệch nhỏ và một chai vỡ – Quản lý đồng ý điều chỉnh
-                StocktakeDto st = stocktakeService.create(d, countFile(Map.of("TT-IPA", -2, "TOTE-LW", 1, "BW-DO", -1)),
+                // Kiểm kê tuần Cơ sở 1: lệch nhỏ và một chai vỡ – Quản lý đồng ý điều chỉnh
+                StocktakeDto st = stocktakeService.create(d, countFile(cs1, Map.of("TT-IPA", -2, "TOTE-LW", 1, "BW-DO", -1)),
                         damageFile("BW-DO", 1, "Vỡ chai khi sắp xếp kệ"), staff);
                 List<String> lines = new ArrayList<>();
-                stocktakeService.get(st.id()).lines().stream().filter(l -> l.needsDecision()).forEach(l -> lines.add(l.id()));
-                stocktakeService.decide(st.id(), new DecisionRequest(lines, List.of(), "Đã kiểm tra lại camera, chênh lệch do bán không ghi nhận"), manager);
+                stocktakeService.get(st.id(), null).lines().stream().filter(l -> l.needsDecision()).forEach(l -> lines.add(l.id()));
+                stocktakeService.decide(st.id(), new DecisionRequest(lines, List.of(), "Đã kiểm tra lại camera, chênh lệch do bán không ghi nhận"), s1.manager());
             }
             if (ago == 12) {
                 pay(accountant, r.get("bd1"), r.get("bd1").totalAmount(), d);
+                pay(accountant, r.get("jb2"), r.get("jb2").totalAmount(), d);
+            }
+            if (ago == 10) {
+                // Kiểm kê Cơ sở 2: thiếu 1 chai vang – Quản lý Cơ sở 2 đồng ý điều chỉnh
+                StocktakeDto st = stocktakeService.create(d, countFile(cs2, Map.of("VISTANA", -1)), null, staff2);
+                List<String> lines = new ArrayList<>();
+                stocktakeService.get(st.id(), null).lines().stream().filter(l -> l.needsDecision()).forEach(l -> lines.add(l.id()));
+                stocktakeService.decide(st.id(), new DecisionRequest(lines, List.of(), "Xác nhận 1 chai phục vụ khách thử rượu chưa ghi nhận"), s2.manager());
             }
             if (ago == 7) {
-                // Kiểm kê tuần: khớp toàn bộ
-                stocktakeService.create(d, countFile(Map.of()), null, staff);
+                // Kiểm kê tuần Cơ sở 1: khớp toàn bộ
+                stocktakeService.create(d, countFile(cs1, Map.of()), null, staff);
             }
             if (ago == 4) {
                 pay(accountant, r.get("tt2"), BigDecimal.valueOf(1_500_000), d);
             }
             if (ago == 2) {
-                // Nhập dư túi tote cho sự kiện – minh họa cảnh báo tồn vượt mức
-                int over = Math.max(5, 60 - stock("TOTE-LW") + 15);
+                // Nhập dư túi tote cho sự kiện – minh họa cảnh báo tồn vượt mức tại Cơ sở 1
+                int over = Math.max(5, 60 - stock(cs1, "TOTE-LW") + 15);
                 r.put("lw2", receipt(staff, "LWMERCH", "MD-0057", d, 30, "TOTE-LW", over));
             }
-            sales(manager, d, ago == 3 ? "HNC-DAO" : null);
+            sales(s1, d, ago == 3 ? "HNC-DAO" : null);
+            sales(s2, d, ago == 5 ? "CD-MUSE" : null);
         }
 
-        // Đối soát công nợ: Bewine đã hoàn tất, Tê Tê đang xử lý chênh lệch
+        // Đối soát công nợ (gộp phiếu nhập của cả hai cơ sở): Bewine đã hoàn tất, Tê Tê đang xử lý chênh lệch
         var bwFrom = start.minusDays(5);
         var bwTo = start.plusDays(10);
         StringBuilder bwCsv = new StringBuilder("Số hóa đơn,Ngày hóa đơn,Số tiền,Đã thanh toán\n");
-        for (ReceiptDto x : receiptService.list(new ReceiptService.ReceiptFilter(bwFrom, bwTo, supplierIds.get("BEWINE"), null, "ACTIVE", null, null, null), true)) {
+        for (ReceiptDto x : receiptService.list(new ReceiptService.ReceiptFilter(null, bwFrom, bwTo, supplierIds.get("BEWINE"), null, "ACTIVE", null, null, null), true)) {
             bwCsv.append(x.invoiceNo()).append(',').append(fmt(x.receiptDate())).append(',').append(x.totalAmount().toPlainString())
                  .append(',').append(x.paidAmount().toPlainString()).append('\n');
         }
@@ -323,7 +422,7 @@ public class DataSeeder implements CommandLineRunner {
 
         StringBuilder ttCsv = new StringBuilder("Số hóa đơn,Ngày hóa đơn,Số tiền,Đã thanh toán\n");
         String tt2Invoice = r.get("tt2").invoiceNo();
-        for (ReceiptDto x : receiptService.list(new ReceiptService.ReceiptFilter(start, t.minusDays(10), supplierIds.get("TETE"), null, "ACTIVE", null, null, null), true)) {
+        for (ReceiptDto x : receiptService.list(new ReceiptService.ReceiptFilter(null, start, t.minusDays(10), supplierIds.get("TETE"), null, "ACTIVE", null, null, null), true)) {
             BigDecimal amount = x.invoiceNo().equals(tt2Invoice) ? x.totalAmount().add(BigDecimal.valueOf(240000)) : x.totalAmount();
             ttCsv.append(x.invoiceNo()).append(',').append(fmt(x.receiptDate())).append(',').append(amount.toPlainString())
                  .append(',').append(x.paidAmount().toPlainString()).append('\n');
@@ -332,11 +431,11 @@ public class DataSeeder implements CommandLineRunner {
         reconService.create(supplierIds.get("TETE"), start, t.minusDays(10),
                 new BytesMultipartFile("invoiceFile", "bang-ke-hoa-don-te-te.csv", "text/csv", ttCsv.toString().getBytes(StandardCharsets.UTF_8)), null, accountant);
 
-        // Các thông báo cũ coi như đã đọc; tạo đợt kiểm kê hôm nay đang chờ Quản lý xem xét
+        // Các thông báo cũ coi như đã đọc; tạo đợt kiểm kê hôm nay của Cơ sở 1 đang chờ Quản lý xem xét
         var old = notificationRepository.findAll();
         old.forEach(n -> n.setRead(true));
         notificationRepository.saveAll(old);
-        stocktakeService.create(t, countFile(Map.of("THOM-WIT", -3, "JBC-CHANHLEO", 2, "CD-STEREO", -1)),
+        stocktakeService.create(t, countFile(cs1, Map.of("THOM-WIT", -3, "JBC-CHANHLEO", 2, "CD-STEREO", -1)),
                 damageFile("HNC-TAO", 2, "Lon bị móp, rò rỉ"), staff);
     }
 

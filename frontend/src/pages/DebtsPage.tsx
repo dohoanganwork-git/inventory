@@ -15,7 +15,7 @@ import { fmtDate, fmtMoney, fmtMoneyShort, toIso } from '../utils/format';
 import { useAuth } from '../auth/AuthContext';
 
 export default function DebtsPage() {
-  const { hasRole } = useAuth();
+  const { hasRole, scopeBranchId, scopeLabel } = useAuth();
   const isAccountant = hasRole('ACCOUNTANT');
   const nav = useNavigate();
   const [params, setParams] = useSearchParams();
@@ -40,7 +40,7 @@ export default function DebtsPage() {
 
   return (
     <>
-      <PageHeader title="Công nợ nhà cung cấp" subtitle="Theo dõi đơn nhập hàng, số đã thanh toán và còn nợ với từng nhà cung cấp"
+      <PageHeader title={`Công nợ nhà cung cấp · ${scopeLabel}`} subtitle="Theo dõi đơn nhập hàng, số đã thanh toán và còn nợ với từng nhà cung cấp"
         extra={<>
           <Button icon={<FileExcelOutlined />} onClick={() => download('/reports/cong-no/export', { format: 'xlsx' })}>Xuất Excel</Button>
           <Button icon={<FilePdfOutlined />} onClick={() => download('/reports/cong-no/export', { format: 'pdf' })}>Xuất PDF</Button>
@@ -97,6 +97,8 @@ export default function DebtsPage() {
                     getCheckboxProps: (r) => ({ disabled: (r.remainingAmount ?? 0) <= 0 }) } : undefined}
                   columns={[
                     { title: 'Mã phiếu', dataIndex: 'code', width: 165, render: (v, r) => <a onClick={() => nav(`/phieu-nhap/${r.id}`)}><b>{v}</b></a> },
+                    ...(scopeBranchId ? [] : [{ title: 'Cơ sở', dataIndex: ['branch', 'name'], width: 90 }]),
+
                     { title: 'Ngày nhập', dataIndex: 'receiptDate', width: 105, render: fmtDate },
                     { title: 'Nhà cung cấp', dataIndex: ['supplier', 'name'] },
                     { title: 'Số HĐ', dataIndex: 'invoiceNo', width: 130 },
@@ -123,6 +125,8 @@ export default function DebtsPage() {
                     { title: 'Ngày TT', dataIndex: 'paidAt', width: 105, render: fmtDate },
                     { title: 'Nhà cung cấp', dataIndex: ['supplier', 'name'] },
                     { title: 'Phiếu nhập', dataIndex: 'receiptCode', width: 140, render: (v, p) => <a onClick={() => nav(`/phieu-nhap/${p.receiptId}`)}>{v}</a> },
+                    ...(scopeBranchId ? [] : [{ title: 'Cơ sở', dataIndex: ['branch', 'name'], width: 90 }]),
+
                     { title: 'Số tiền', dataIndex: 'amount', align: 'right', width: 130, render: (v) => <b>{fmtMoney(v)}</b> },
                     { title: 'Hình thức', dataIndex: 'method', width: 120 },
                     { title: 'Minh chứng', dataIndex: 'evidenceFile', render: (f) => <FileLink file={f} label="Xem" /> },

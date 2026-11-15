@@ -1,4 +1,4 @@
-import { Button, Card, Form, Input, Modal, Select, Space, Table, Tooltip } from 'antd';
+import { Button, Card, Form, Input, Modal, Select, Space, Table, Tag, Tooltip } from 'antd';
 import { EditOutlined, PlusOutlined, StopOutlined, CheckOutlined, SearchOutlined } from '@ant-design/icons';
 import { useState } from 'react';
 import PageHeader from '../components/PageHeader';
@@ -17,7 +17,7 @@ const ROLE_OPTIONS = [
 ];
 
 export default function UsersPage() {
-  const { user: me } = useAuth();
+  const { user: me, branches } = useAuth();
   const { data, loading, reload } = useFetch<User[]>('/users');
   const [q, setQ] = useState('');
   const [editing, setEditing] = useState<User | 'new' | null>(null);
@@ -32,6 +32,7 @@ export default function UsersPage() {
   const save = async () => {
     const v = await form.validateFields().catch(() => null);
     if (!v) return;
+    if (v.role === 'ACCOUNTANT') v.branchId = null;
     setSaving(true);
     try {
       if (editing === 'new') {
@@ -78,6 +79,10 @@ export default function UsersPage() {
             { title: 'Tên đăng nhập', dataIndex: 'username' },
             { title: 'Vai trò', dataIndex: 'role', render: (v) => <RoleTag role={v} />,
               filters: ROLE_OPTIONS.map((o) => ({ text: o.label, value: o.value })), onFilter: (v, r) => r.role === v },
+            { title: 'Cơ sở làm việc', dataIndex: ['branch', 'name'],
+              render: (v) => (v ? <Tag color="blue">{v}</Tag> : <span className="muted">Cả hai cơ sở</span>),
+              filters: [...branches.map((b) => ({ text: b.name, value: b.id })), { text: 'Không gắn cơ sở (Kế toán)', value: '' }],
+              onFilter: (v, r) => (r.branch?.id ?? '') === v },
             { title: 'Số điện thoại', dataIndex: 'phone', render: (v) => v ?? '—' },
             { title: 'Email', dataIndex: 'email', render: (v) => v ?? '—' },
             { title: 'Ngày tạo', dataIndex: 'createdAt', render: fmtDate },
@@ -97,13 +102,27 @@ export default function UsersPage() {
 
       <Modal open={!!editing} title={editing === 'new' ? 'Tạo tài khoản mới' : 'Chỉnh sửa tài khoản'} onCancel={() => setEditing(null)}
         onOk={save} okText="Lưu" cancelText="Hủy" confirmLoading={saving} destroyOnHidden>
-        <Form form={form} layout="vertical" preserve={false} initialValues={editing === 'new' ? { role: 'STAFF' } : editing ?? undefined}>
+        <Form form={form} layout="vertical" preserve={false} initialValues={editing === 'new' ? { role: 'STAFF', branchId: me?.branch?.id }
+            : editing ? { ...editing, branchId: editing.branch?.id } : undefined}>
           <Form.Item name="username" label="Tên đăng nhập" rules={[{ required: true, message: 'Vui lòng nhập tên đăng nhập' },
             { pattern: /^[a-zA-Z0-9._-]{3,50}$/, message: '3–50 ký tự: chữ không dấu, số, dấu chấm, gạch' }]}>
             <Input disabled={editing !== 'new'} placeholder="vd: nhanvien3" />
           </Form.Item>
           <Form.Item name="fullName" label="Họ và tên" rules={[{ required: true, message: 'Vui lòng nhập họ tên' }]}><Input /></Form.Item>
-          <Form.Item name="role" label="Vai trò" rules={[{ required: true, message: 'Vui lòng chọn vai trò' }]}><Select options={ROLE_OPTIONS} /></Form.Item>
+          <Space.Compact block style={{ gap: 12, display: 'flex' }}>
+            <Form.Item name="role" label="Vai trò" style={{ flex: 1 }} rules={[{ required: true, message: 'Vui lòng chọn vai trò' }]}><Select options={ROLE_OPTIONS} /></Form.Item>
+            <Form.Item noStyle shouldUpdate={(a, b) => a.role !== b.role}>
+              {({ getFieldValue }) => (getFieldValue('role') === 'ACCOUNTANT' ? (
+                <Form.Item label="Cơ sở làm việc" style={{ flex: 1 }} extra="Kế toán xem dữ liệu của cả hai cơ sở">
+                  <Select disabled value="" options={[{ value: '', label: 'Không gắn cơ sở' }]} />
+                </Form.Item>
+              ) : (
+                <Form.Item name="branchId" label="Cơ sở làm việc" style={{ flex: 1 }} rules={[{ required: true, message: 'Vui lòng chọn cơ sở' }]}>
+                  <Select placeholder="Chọn cơ sở" options={branches.filter((b) => b.active).map((b) => ({ value: b.id, label: b.name }))} />
+                </Form.Item>
+              ))}
+            </Form.Item>
+          </Space.Compact>
           <Space.Compact block style={{ gap: 12, display: 'flex' }}>
             <Form.Item name="phone" label="Số điện thoại" style={{ flex: 1 }} rules={[{ pattern: /^(\+84|0)[0-9]{9,10}$/, message: 'Không đúng định dạng' }]}><Input /></Form.Item>
             <Form.Item name="email" label="Email" style={{ flex: 1 }} rules={[{ type: 'email', message: 'Không đúng định dạng' }]}><Input /></Form.Item>

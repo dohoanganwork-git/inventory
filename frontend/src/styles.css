@@ -129,3 +129,16 @@ body { margin: 0; background: #f4f6f9; color: var(--ink); -webkit-font-smoothing
 .kv-grid table { table-layout: fixed; }
 .kv-grid .ant-descriptions-item-label { width: 150px; }
 .kv-grid .ant-descriptions-item-content { word-break: normal; overflow-wrap: anywhere; }
+
+/* Cơ sở đang xem */
+.branch-picker { min-width: 150px; }
+.branch-tag { margin-inline-end: 0 !important; padding: 2px 10px !important; font-size: 13px !important; border-radius: 999px !important; }
+@media (max-width: 576px) { .branch-picker { min-width: 120px; } .branch-tag { display: none !important; } }
+.threshold-box { background: #f6f9fe; border: 1px solid #e3ebf7; border-radius: 10px; padding: 12px 14px 0; margin-top: 4px; }
+.threshold-title { font-weight: 600; margin-bottom: 8px; }
+.threshold-branch { font-weight: 600; padding-top: 6px; margin-bottom: 12px; }
+.dotted { border-bottom: 1px dotted #8a94a6; cursor: help; }
+/* Chấm màu chuỗi so sánh 2 cơ sở (khớp màu biểu đồ) */
+.series-dot { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 8px; vertical-align: middle; position: relative; top: -2px; }
+.series-dot.s1 { background: #2a78d6; }
+.series-dot.s2 { background: #eb6834; }

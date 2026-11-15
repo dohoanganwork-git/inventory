@@ -11,6 +11,7 @@ public final class CommonDtos {
         public static RefDto of(Category c) { return c == null ? null : new RefDto(c.getId(), c.getCode(), c.getName()); }
         public static RefDto of(Supplier s) { return s == null ? null : new RefDto(s.getId(), s.getCode(), s.getName()); }
         public static RefDto of(Item i) { return i == null ? null : new RefDto(i.getId(), i.getCode(), i.getName()); }
+        public static RefDto of(Branch b) { return b == null ? null : new RefDto(b.getId(), b.getCode(), b.getName()); }
     }
 
     public record UserRef(String id, String fullName, String role) {

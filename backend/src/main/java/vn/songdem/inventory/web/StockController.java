@@ -32,15 +32,16 @@ public class StockController {
                                      @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
                                      @RequestParam(required = false) String supplierId, @RequestParam(required = false) String itemId,
                                      @RequestParam(required = false) String status, @RequestParam(required = false) String debtStatus,
-                                     @RequestParam(required = false) String q, @RequestParam(required = false) Boolean openDebt) {
+                                     @RequestParam(required = false) String q, @RequestParam(required = false) Boolean openDebt,
+                                     @RequestParam(required = false) String branchId) {
         boolean values = currentUser.canSeeValues();
-        return receiptService.list(new ReceiptFilter(from, to, supplierId, itemId, status, values ? debtStatus : null, q,
+        return receiptService.list(new ReceiptFilter(currentUser.scope(branchId), from, to, supplierId, itemId, status, values ? debtStatus : null, q,
                 values ? openDebt : null), values);
     }
 
     @GetMapping("/receipts/{id}")
     public ReceiptDto receipt(@PathVariable String id) {
-        return receiptService.get(id, currentUser.canSeeValues());
+        return receiptService.get(id, currentUser.canSeeValues(), currentUser.branchId());
     }
 
     @GetMapping("/receipts/check-invoice")
@@ -74,27 +75,26 @@ public class StockController {
     @GetMapping("/sales")
     public List<SalesDto> sales(@RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
                                 @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
-                                @RequestParam(required = false) String status, @RequestParam(required = false) String itemId) {
-        return salesService.list(from, to, status, itemId);
+                                @RequestParam(required = false) String status, @RequestParam(required = false) String itemId,
+                                @RequestParam(required = false) String branchId) {
+        return salesService.list(from, to, status, itemId, currentUser.scope(branchId));
     }
 
     @GetMapping("/sales/{id}")
     public SalesDto salesDetail(@PathVariable String id) {
-        return salesService.get(id);
+        return salesService.get(id, currentUser.branchId());
     }
 
     @PostMapping(value = "/sales/preview", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     @PreAuthorize("hasRole('MANAGER')")
-    public SalesPreview preview(@RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate salesDate,
-                                @RequestPart("file") MultipartFile file) {
-        return salesService.preview(salesDate, file);
+    public SalesPreview preview(@RequestPart("file") MultipartFile file) {
+        return salesService.preview(file, currentUser.get());
     }
 
     @PostMapping(value = "/sales", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     @PreAuthorize("hasRole('MANAGER')")
-    public SalesDto importSales(@RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate salesDate,
-                                @RequestPart("file") MultipartFile file) {
-        return salesService.importSales(salesDate, file, currentUser.get());
+    public SalesDto importSales(@RequestPart("file") MultipartFile file) {
+        return salesService.importSales(file, currentUser.get());
     }
 
     @PutMapping("/sales/{id}")

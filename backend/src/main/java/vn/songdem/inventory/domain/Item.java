@@ -10,7 +10,7 @@ import org.hibernate.annotations.UuidGenerator;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 
-/** Mặt hàng (MatHang). */
+/** Mặt hàng (MatHang) – danh mục dùng chung cho các cơ sở; tồn kho lưu ở ItemStock. */
 @Entity
 @Table(name = "mat_hang")
 @Getter @Setter @NoArgsConstructor
@@ -39,17 +39,6 @@ public class Item {
     @Column(nullable = false, length = 20)
     private String unit;
 
-    /** Mốc cảnh báo tồn thấp. */
-    @Column(name = "min_stock", nullable = false)
-    private int minStock;
-
-    /** Mức tồn tối đa (tùy chọn) – dùng cảnh báo tồn vượt mức. */
-    @Column(name = "max_stock")
-    private Integer maxStock;
-
-    @Column(name = "current_stock", nullable = false)
-    private int currentStock;
-
     @Column(name = "last_cost", precision = 15, scale = 2)
     private BigDecimal lastCost = BigDecimal.ZERO;
 
@@ -59,16 +48,8 @@ public class Item {
     @Column(name = "is_active", nullable = false)
     private boolean active = true;
 
-    @Version
-    private long version;
-
     @CreationTimestamp
     @Column(name = "created_at", updatable = false)
     private LocalDateTime createdAt;
 
-    public String stockStatus() {
-        if (currentStock <= minStock) return "LOW";
-        if (maxStock != null && maxStock > 0 && currentStock > maxStock) return "OVER";
-        return "NORMAL";
-    }
 }

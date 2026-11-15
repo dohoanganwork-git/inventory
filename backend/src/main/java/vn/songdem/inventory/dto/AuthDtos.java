@@ -7,6 +7,7 @@ import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import vn.songdem.inventory.domain.Role;
 import vn.songdem.inventory.domain.User;
+import vn.songdem.inventory.dto.CommonDtos.RefDto;
 
 import java.time.LocalDateTime;
 
@@ -36,6 +37,7 @@ public final class AuthDtos {
             @Email(message = "Email không đúng định dạng") String email,
             @Pattern(regexp = "^$|^(\\+84|0)[0-9]{9,10}$", message = "Số điện thoại không đúng định dạng") String phone,
             @NotNull(message = "Vui lòng chọn vai trò") Role role,
+            String branchId,
             @NotBlank(message = "Vui lòng nhập mật khẩu ban đầu") String password) {}
 
     public record UserUpdateRequest(
@@ -43,13 +45,15 @@ public final class AuthDtos {
             @Email(message = "Email không đúng định dạng") String email,
             @Pattern(regexp = "^$|^(\\+84|0)[0-9]{9,10}$", message = "Số điện thoại không đúng định dạng") String phone,
             @NotNull(message = "Vui lòng chọn vai trò") Role role,
+            String branchId,
             String newPassword) {}
 
+    /** branch = null với Kế toán (xem được mọi cơ sở). */
     public record UserDto(String id, String username, String fullName, String email, String phone,
-                          Role role, String roleLabel, boolean active, LocalDateTime createdAt) {
+                          Role role, String roleLabel, RefDto branch, boolean active, LocalDateTime createdAt) {
         public static UserDto of(User u) {
             return new UserDto(u.getId(), u.getUsername(), u.getFullName(), u.getEmail(), u.getPhone(),
-                    u.getRole(), u.getRole().getLabel(), u.isActive(), u.getCreatedAt());
+                    u.getRole(), u.getRole().getLabel(), RefDto.of(u.getBranch()), u.isActive(), u.getCreatedAt());
         }
     }
 }

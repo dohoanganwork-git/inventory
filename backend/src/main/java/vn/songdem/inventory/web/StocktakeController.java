@@ -23,13 +23,13 @@ public class StocktakeController {
     private final CurrentUser currentUser;
 
     @GetMapping("/stocktakes")
-    public List<StocktakeDto> list() {
-        return stocktakeService.list();
+    public List<StocktakeDto> list(@RequestParam(required = false) String branchId) {
+        return stocktakeService.list(currentUser.scope(branchId));
     }
 
     @GetMapping("/stocktakes/{id}")
     public StocktakeDto get(@PathVariable String id) {
-        return stocktakeService.get(id);
+        return stocktakeService.get(id, currentUser.branchId());
     }
 
     @PostMapping(value = "/stocktakes", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
@@ -54,8 +54,7 @@ public class StocktakeController {
     }
 
     @GetMapping("/alerts")
-    @PreAuthorize("hasAnyRole('STAFF','MANAGER')")
-    public AlertService.AlertsDto alerts() {
-        return alertService.alerts(currentUser.canSeeValues());
+    public AlertService.AlertsDto alerts(@RequestParam(required = false) String branchId) {
+        return alertService.alerts(currentUser.canSeeValues(), currentUser.scope(branchId));
     }
 }

@@ -119,6 +119,7 @@ export default function DebtReconDetailPage() {
                     { title: 'Số hóa đơn', dataIndex: 'invoiceNo', width: 140, render: (v) => <b>{v}</b> },
                     { title: 'Ngày', dataIndex: 'invoiceDate', width: 100, render: fmtDate },
                     { title: 'Phiếu nhập', dataIndex: 'receiptCode', width: 140, render: (v, l) => (v ? <a onClick={() => nav(`/phieu-nhap/${l.receiptId}`)}>{v}</a> : '—') },
+                    { title: 'Cơ sở', dataIndex: 'branchCode', width: 70, render: (v) => v ?? '—' },
                     { title: 'Tiền theo file', dataIndex: 'fileAmount', align: 'right', width: 130, render: fmtMoney },
                     { title: 'Tiền hệ thống', dataIndex: 'systemAmount', align: 'right', width: 130, render: fmtMoney },
                     { title: 'Đã trả (file)', dataIndex: 'filePaid', align: 'right', width: 120, render: fmtMoney },

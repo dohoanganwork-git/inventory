@@ -14,13 +14,18 @@ import java.time.LocalDateTime;
 /** Thẻ kho – mọi biến động tồn kho đều được ghi lại tại đây. */
 @Entity
 @Table(name = "the_kho", indexes = {
-        @Index(name = "idx_the_kho_item_date", columnList = "item_id,movement_date")
+        @Index(name = "idx_the_kho_item_date", columnList = "item_id,movement_date"),
+        @Index(name = "idx_the_kho_branch_date", columnList = "branch_id,movement_date")
 })
 @Getter @Setter @NoArgsConstructor
 public class StockMovement {
     @Id @GeneratedValue @UuidGenerator
     @Column(length = 36)
     private String id;
+
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "branch_id", nullable = false)
+    private Branch branch;
 
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "item_id", nullable = false)

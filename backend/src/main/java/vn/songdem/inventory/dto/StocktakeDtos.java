@@ -16,7 +16,7 @@ public final class StocktakeDtos {
     public record SubmissionDto(String id, String kind, FileDto countFile, FileDto damageFile, UserRef submittedBy,
                                 int varianceLines, LocalDateTime submittedAt) {}
 
-    public record StocktakeDto(String id, String code, LocalDate stocktakeDate, String status, int round,
+    public record StocktakeDto(String id, String code, RefDto branch, LocalDate stocktakeDate, String status, int round,
                                int totalLines, int matchedLines, int varianceLines, int pendingLines, int recountLines,
                                double accuracy, int damagedQty, String decisionReason, String recountReason,
                                UserRef createdBy, UserRef reviewedBy, LocalDateTime createdAt, LocalDateTime decidedAt,

@@ -15,7 +15,8 @@ import java.util.*;
 @Service
 @RequiredArgsConstructor
 public class DashboardService {
-    private final ItemRepository itemRepository;
+    private final ItemStockRepository stockRepository;
+    private final BranchRepository branchRepository;
     private final GoodsReceiptRepository receiptRepository;
     private final SalesExportRepository salesRepository;
     private final SalesExportLineRepository salesLineRepository;
@@ -31,29 +32,47 @@ public class DashboardService {
                                LocalDate latestSalesDate, boolean salesUpToDate,
                                List<DailyPoint> sales14, List<TopItem> topItems, List<ItemDto> lowStockItems) {}
 
+    /**
+     * @param branchId cơ sở đang xem; null = tất cả cơ sở (Kế toán).
+     * Các chỉ số tồn kho đếm theo cặp mặt hàng – cơ sở.
+     */
     @Transactional(readOnly = true)
-    public DashboardDto get(Role role) {
+    public DashboardDto get(Role role, String branchId) {
         boolean values = role != Role.STAFF;
-        List<Item> items = itemRepository.findAllWithRefs().stream().filter(Item::isActive).toList();
-        int low = (int) items.stream().filter(i -> "LOW".equals(i.stockStatus())).count();
-        int out = (int) items.stream().filter(i -> i.getCurrentStock() == 0).count();
-        int over = (int) items.stream().filter(i -> "OVER".equals(i.stockStatus())).count();
-        BigDecimal value = items.stream().map(i -> (i.getLastCost() == null ? BigDecimal.ZERO : i.getLastCost())
-                .multiply(BigDecimal.valueOf(i.getCurrentStock()))).reduce(BigDecimal.ZERO, BigDecimal::add);
+        List<ItemStock> stocks = stockRepository.findAllWithRefs(branchId).stream().filter(s -> s.getItem().isActive()).toList();
+        int itemCount = (int) stocks.stream().map(s -> s.getItem().getId()).distinct().count();
+        int low = (int) stocks.stream().filter(s -> "LOW".equals(s.stockStatus())).count();
+        int out = (int) stocks.stream().filter(s -> s.getCurrentStock() == 0).count();
+        int over = (int) stocks.stream().filter(s -> "OVER".equals(s.stockStatus())).count();
+        BigDecimal value = stocks.stream().map(s -> (s.getItem().getLastCost() == null ? BigDecimal.ZERO : s.getItem().getLastCost())
+                .multiply(BigDecimal.valueOf(s.getCurrentStock()))).reduce(BigDecimal.ZERO, BigDecimal::add);
         BigDecimal debt = BigDecimal.ZERO, overdue = BigDecimal.ZERO;
         int openReceipts = 0;
         LocalDate today = LocalDate.now();
         if (values) {
-            for (GoodsReceipt r : receiptRepository.findOpenDebts()) {
+            for (GoodsReceipt r : receiptRepository.findOpenDebts(branchId)) {
                 debt = debt.add(r.getRemainingAmount());
                 openReceipts++;
                 if (r.getDueDate() != null && r.getDueDate().isBefore(today)) overdue = overdue.add(r.getRemainingAmount());
             }
         }
-        int pending = (int) stocktakeRepository.countByStatus(StocktakeStatus.PENDING_REVIEW);
-        int recount = (int) stocktakeRepository.countByStatus(StocktakeStatus.RECOUNT_REQUESTED);
-        int openRecons = (int) debtReconRepository.findAll().stream().filter(d -> d.getStatus() == Enums.DebtReconStatus.IN_PROGRESS).count();
-        Optional<LocalDate> latest = salesRepository.findLatestSalesDate();
+        int pending = (int) stocktakeRepository.countByStatusForBranch(StocktakeStatus.PENDING_REVIEW, branchId);
+        int recount = (int) stocktakeRepository.countByStatusForBranch(StocktakeStatus.RECOUNT_REQUESTED, branchId);
+        int openRecons = role == Role.STAFF ? 0
+                : (int) debtReconRepository.findAll().stream().filter(d -> d.getStatus() == Enums.DebtReconStatus.IN_PROGRESS).count();
+        // Ngày bán mới nhất: với "tất cả cơ sở" lấy ngày cũ nhất trong các cơ sở để cảnh báo cơ sở nào còn thiếu.
+        Optional<LocalDate> latest;
+        if (branchId != null) {
+            latest = salesRepository.findLatestSalesDate(branchId);
+        } else {
+            List<LocalDate> perBranch = new ArrayList<>();
+            boolean missing = false;
+            for (Branch b : branchRepository.findByActiveTrueOrderByCodeAsc()) {
+                Optional<LocalDate> d = salesRepository.findLatestSalesDate(b.getId());
+                if (d.isPresent()) perBranch.add(d.get()); else missing = true;
+            }
+            latest = missing || perBranch.isEmpty() ? Optional.empty() : perBranch.stream().min(Comparator.naturalOrder());
+        }
         boolean upToDate = latest.isPresent() && !latest.get().isBefore(today.minusDays(1));
 
         LocalDate from = today.minusDays(13);
@@ -61,7 +80,7 @@ public class DashboardService {
         Map<LocalDate, BigDecimal> rev = new TreeMap<>();
         Map<String, TopItem> top = new HashMap<>();
         LocalDate from30 = today.minusDays(29);
-        for (SalesExportLine l : salesLineRepository.findActiveInPeriod(from30, today)) {
+        for (SalesExportLine l : salesLineRepository.findActiveInPeriod(from30, today, branchId)) {
             LocalDate d = l.getSalesExport().getSalesDate();
             BigDecimal amount = l.getUnitPrice().multiply(BigDecimal.valueOf(l.getQuantity()));
             if (!d.isBefore(from)) {
@@ -78,9 +97,10 @@ public class DashboardService {
         }
         List<TopItem> topItems = top.values().stream().sorted(Comparator.comparingInt(TopItem::quantity).reversed()).limit(6)
                 .map(t -> values ? t : new TopItem(t.code(), t.name(), t.unit(), t.quantity(), null)).toList();
-        List<ItemDto> lowItems = items.stream().filter(i -> "LOW".equals(i.stockStatus()))
-                .sorted(Comparator.comparingInt(Item::getCurrentStock)).limit(8).map(i -> catalogService.toDto(i, values)).toList();
-        return new DashboardDto(items.size(), low, out, over, values ? value : null, values ? debt : null, values ? overdue : null,
+        List<ItemDto> lowItems = stocks.stream().filter(s -> "LOW".equals(s.stockStatus()))
+                .sorted(Comparator.comparingInt(ItemStock::getCurrentStock)).limit(8)
+                .map(s -> catalogService.toDto(s.getItem(), List.of(s), s.getBranch().getId(), values)).toList();
+        return new DashboardDto(itemCount, low, out, over, values ? value : null, values ? debt : null, values ? overdue : null,
                 openReceipts, pending, recount, openRecons, latest.orElse(null), upToDate, series, topItems, lowItems);
     }
 }

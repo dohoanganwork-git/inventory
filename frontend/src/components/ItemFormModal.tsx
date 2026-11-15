@@ -3,12 +3,16 @@ import { useEffect, useState } from 'react';
 import type { Category, Item, Supplier } from '../api/types';
 import { api, showError } from '../api/client';
 import { ui } from '../utils/globals';
+import { useAuth } from '../auth/AuthContext';
 
 interface Props { open: boolean; item?: Item | null; categories: Category[]; suppliers: Supplier[]; onClose: () => void; onSaved: () => void }
 
 export default function ItemFormModal({ open, item, categories, suppliers, onClose, onSaved }: Props) {
   const [form] = Form.useForm();
   const [saving, setSaving] = useState(false);
+  const { user, branches } = useAuth();
+  const activeBranches = branches.filter((b) => b.active);
+  const ownBranch = user?.branch?.name;
 
   useEffect(() => {
     if (!open) return;
@@ -16,8 +20,10 @@ export default function ItemFormModal({ open, item, categories, suppliers, onClo
     if (item) {
       form.setFieldsValue({ ...item, categoryId: item.category?.id, supplierId: item.supplier?.id });
     } else {
-      form.setFieldsValue({ unit: 'Chai', minStock: 10 });
+      // Mặt hàng dùng chung; mỗi cơ sở có mốc cảnh báo riêng
+      form.setFieldsValue({ unit: 'Chai', thresholds: activeBranches.map((b) => ({ branchId: b.id, minStock: 10, maxStock: null })) });
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, item, form]);
 
   const save = async () => {
@@ -68,16 +74,21 @@ export default function ItemFormModal({ open, item, categories, suppliers, onClo
               <Select options={['Chai', 'Lon', 'Thùng', 'Đĩa', 'Cái', 'Hộp', 'Túi'].map((u) => ({ value: u, label: u }))} showSearch />
             </Form.Item>
           </Col>
-          <Col xs={12} sm={6}>
-            <Form.Item name="minStock" label="Mốc tồn thấp" tooltip="Hệ thống cảnh báo khi tồn kho ≤ mốc này" rules={[{ required: true, message: 'Nhập mốc' }]}>
-              <InputNumber min={0} style={{ width: '100%' }} />
-            </Form.Item>
-          </Col>
-          <Col xs={12} sm={6}>
-            <Form.Item name="maxStock" label="Mức tồn tối đa" tooltip="Không bắt buộc – cảnh báo khi tồn vượt mức">
-              <InputNumber min={0} style={{ width: '100%' }} />
-            </Form.Item>
-          </Col>
+          {item && (
+            <>
+              <Col xs={12} sm={6}>
+                <Form.Item name="minStock" label={`Mốc tồn thấp${ownBranch ? ` (${ownBranch})` : ''}`}
+                  tooltip="Mốc riêng của cơ sở bạn – hệ thống cảnh báo khi tồn kho ≤ mốc này" rules={[{ required: true, message: 'Nhập mốc' }]}>
+                  <InputNumber min={0} style={{ width: '100%' }} />
+                </Form.Item>
+              </Col>
+              <Col xs={12} sm={6}>
+                <Form.Item name="maxStock" label="Mức tồn tối đa" tooltip="Không bắt buộc – cảnh báo khi tồn vượt mức">
+                  <InputNumber min={0} style={{ width: '100%' }} />
+                </Form.Item>
+              </Col>
+            </>
+          )}
           <Col xs={12} sm={6}>
             <Form.Item name="salePrice" label="Giá bán (đ)">
               <InputNumber min={0} step={1000} style={{ width: '100%' }} formatter={(v) => `${v ?? ''}`.replace(/\B(?=(\d{3})+(?!\d))/g, '.')}
@@ -85,6 +96,29 @@ export default function ItemFormModal({ open, item, categories, suppliers, onClo
             </Form.Item>
           </Col>
         </Row>
+        {!item && activeBranches.length > 0 && (
+          <div className="threshold-box">
+            <div className="threshold-title">Mốc cảnh báo tồn kho theo từng cơ sở</div>
+            <Form.List name="thresholds">
+              {(fields) => fields.map((f, idx) => (
+                <Row gutter={12} key={f.key} align="middle">
+                  <Form.Item name={[f.name, 'branchId']} hidden><Input /></Form.Item>
+                  <Col xs={24} sm={8}><div className="threshold-branch">{activeBranches[idx]?.name}</div></Col>
+                  <Col xs={12} sm={8}>
+                    <Form.Item name={[f.name, 'minStock']} label="Mốc tồn thấp" rules={[{ required: true, message: 'Nhập mốc' }]}>
+                      <InputNumber min={0} style={{ width: '100%' }} />
+                    </Form.Item>
+                  </Col>
+                  <Col xs={12} sm={8}>
+                    <Form.Item name={[f.name, 'maxStock']} label="Mức tồn tối đa">
+                      <InputNumber min={0} style={{ width: '100%' }} placeholder="Không bắt buộc" />
+                    </Form.Item>
+                  </Col>
+                </Row>
+              ))}
+            </Form.List>
+          </div>
+        )}
       </Form>
     </Modal>
   );

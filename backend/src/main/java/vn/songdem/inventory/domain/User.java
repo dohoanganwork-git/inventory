@@ -37,6 +37,11 @@ public class User {
     @Column(nullable = false, length = 20)
     private Role role;
 
+    /** Cơ sở làm việc – bắt buộc với Quản lý, Nhân viên; Kế toán không gắn cơ sở. */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "branch_id")
+    private Branch branch;
+
     @Column(name = "is_active", nullable = false)
     private boolean active = true;
 

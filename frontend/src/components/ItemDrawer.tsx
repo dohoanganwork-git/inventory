@@ -14,7 +14,7 @@ const REF_LINK: Record<string, string> = { RECEIPT: '/phieu-nhap/', SALES: '/phi
 /** Chi tiết mặt hàng và thẻ kho (lịch sử biến động tồn). */
 export default function ItemDrawer({ itemId, onClose }: { itemId: string | null; onClose: () => void }) {
   const nav = useNavigate();
-  const { canSeeValues, hasRole } = useAuth();
+  const { canSeeValues, hasRole, scopeBranchId } = useAuth();
   const { data: item } = useFetch<Item>(itemId ? `/items/${itemId}` : null);
   const { data: moves, loading } = useFetch<Movement[]>(itemId ? `/items/${itemId}/movements` : null);
   const shown = item && item.id === itemId ? item : null;
@@ -27,8 +27,9 @@ export default function ItemDrawer({ itemId, onClose }: { itemId: string | null;
       {shown && (
         <>
           <Row gutter={[12, 12]}>
-            <Col xs={12} md={6}><StatCard title="Tồn hiện tại" value={`${fmtNumber(shown.currentStock)}`} hint={shown.unit} tone={shown.stockStatus === 'LOW' ? 'danger' : 'info'} /></Col>
-            <Col xs={12} md={6}><StatCard title="Mốc cảnh báo" value={shown.minStock} hint={shown.maxStock ? `Tối đa ${shown.maxStock}` : 'Không đặt mức tối đa'} /></Col>
+            <Col xs={12} md={6}><StatCard title={!scopeBranchId && shown.stocks.length > 1 ? 'Tổng tồn các cơ sở' : 'Tồn hiện tại'} value={`${fmtNumber(shown.currentStock)}`} hint={shown.unit} tone={shown.stockStatus === 'LOW' ? 'danger' : 'info'} /></Col>
+            <Col xs={12} md={6}><StatCard title="Mốc cảnh báo" value={shown.minStock}
+              hint={!scopeBranchId && shown.stocks.length > 1 ? 'Tổng mốc các cơ sở' : shown.maxStock ? `Tối đa ${shown.maxStock}` : 'Không đặt mức tối đa'} /></Col>
             {canSeeValues && <Col xs={12} md={6}><StatCard title="Giá vốn gần nhất" value={fmtMoney(shown.lastCost)} /></Col>}
             {canSeeValues && <Col xs={12} md={6}><StatCard title="Giá trị tồn" value={fmtMoney(shown.stockValue)} /></Col>}
           </Row>
@@ -42,11 +43,26 @@ export default function ItemDrawer({ itemId, onClose }: { itemId: string | null;
               <Space><StockStatusTag status={shown.stockStatus} stock={shown.currentStock} /><ActiveTag active={shown.active} /></Space>
             </Descriptions.Item>
           </Descriptions>
+          {shown.stocks.length > 1 && (
+            <>
+              <h3 style={{ marginTop: 24 }}>Tồn kho theo cơ sở</h3>
+              <Table size="small" rowKey="branchId" dataSource={shown.stocks} pagination={false}
+                columns={[
+                  { title: 'Cơ sở', dataIndex: 'branchName', render: (v) => <b>{v}</b> },
+                  { title: 'Tồn', dataIndex: 'currentStock', align: 'right', render: (v) => <b>{fmtNumber(v)}</b> },
+                  { title: 'Mốc cảnh báo', dataIndex: 'minStock', align: 'right' },
+                  { title: 'Tối đa', dataIndex: 'maxStock', align: 'right', render: (v) => v ?? '—' },
+                  { title: 'Trạng thái', dataIndex: 'stockStatus', render: (v, r) => <StockStatusTag status={v} stock={r.currentStock} /> },
+                  ...(canSeeValues ? [{ title: 'Giá trị tồn', dataIndex: 'stockValue', align: 'right' as const, render: (v: number) => fmtMoney(v) }] : []),
+                ]} />
+            </>
+          )}
           <h3 style={{ marginTop: 24 }}>Thẻ kho – lịch sử biến động tồn</h3>
           <Table<Movement> size="small" rowKey="id" loading={loading} dataSource={moves ?? []} scroll={{ x: 720 }}
             pagination={{ pageSize: 10, showSizeChanger: false }}
             columns={[
               { title: 'Ngày', dataIndex: 'movementDate', width: 100, render: fmtDate },
+              ...(scopeBranchId ? [] : [{ title: 'Cơ sở', dataIndex: 'branchCode', width: 70 }]),
               { title: 'Nghiệp vụ', dataIndex: 'type', render: (v) => movementLabel[v] ?? v },
               { title: 'Chứng từ', dataIndex: 'refCode', render: (v, r) => (v && r.refType && r.refId
                 ? <Button type="link" size="small" style={{ padding: 0 }} onClick={() => nav(REF_LINK[r.refType!] + r.refId)}>{v}</Button> : '—') },
