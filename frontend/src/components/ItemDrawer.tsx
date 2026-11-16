@@ -14,9 +14,10 @@ const REF_LINK: Record<string, string> = { RECEIPT: '/phieu-nhap/', SALES: '/phi
 /** Chi tiết mặt hàng và thẻ kho (lịch sử biến động tồn). */
 export default function ItemDrawer({ itemId, onClose }: { itemId: string | null; onClose: () => void }) {
   const nav = useNavigate();
-  const { canSeeValues, hasRole, scopeBranchId } = useAuth();
-  const { data: item } = useFetch<Item>(itemId ? `/items/${itemId}` : null);
-  const { data: moves, loading } = useFetch<Movement[]>(itemId ? `/items/${itemId}/movements` : null);
+  const { canSeeValues, hasRole, scopeBranchId, canPickBranch } = useAuth();
+  const q = { branchId: canPickBranch ? scopeBranchId ?? '' : undefined };
+  const { data: item } = useFetch<Item>(itemId ? `/items/${itemId}` : null, q);
+  const { data: moves, loading } = useFetch<Movement[]>(itemId ? `/items/${itemId}/movements` : null, q);
   const shown = item && item.id === itemId ? item : null;
 
   return (

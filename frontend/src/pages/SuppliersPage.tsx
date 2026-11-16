@@ -14,13 +14,15 @@ import { ui } from '../utils/globals';
 import { fmtDate, fmtMoney, normalize, toIso } from '../utils/format';
 import { PAYMENT_METHODS } from '../utils/labels';
 import { useAuth } from '../auth/AuthContext';
+import { useBranchFilter } from '../utils/useBranchFilter';
 
 function SupplierDrawer({ id, onClose, onEdit }: { id: string | null; onClose: () => void; onEdit?: (s: Supplier) => void }) {
   const nav = useNavigate();
   const { canSeeValues } = useAuth();
-  const { data: s } = useFetch<Supplier>(id ? `/suppliers/${id}` : null);
-  const { data: items } = useFetch<Item[]>(id ? '/items' : null, { supplierId: id });
-  const { data: receipts } = useFetch<Receipt[]>(id ? '/receipts' : null, { supplierId: id });
+  const bf = useBranchFilter();
+  const { data: s } = useFetch<Supplier>(id ? `/suppliers/${id}` : null, { branchId: bf.param });
+  const { data: items } = useFetch<Item[]>(id ? '/items' : null, { supplierId: id, branchId: bf.param });
+  const { data: receipts } = useFetch<Receipt[]>(id ? '/receipts' : null, { supplierId: id, branchId: bf.param });
   const shown = s && s.id === id ? s : null;
   return (
     <Drawer open={!!id} onClose={onClose} width={Math.min(820, window.innerWidth)} title={shown?.name ?? 'Nhà cung cấp'}
@@ -95,8 +97,9 @@ function supplierInitialValues(s: Supplier | 'new' | null) {
 
 export default function SuppliersPage() {
   const { hasRole, canSeeValues } = useAuth();
+  const bf = useBranchFilter();
   const isManager = hasRole('MANAGER');
-  const { data, loading, reload } = useFetch<Supplier[]>('/suppliers');
+  const { data, loading, reload } = useFetch<Supplier[]>('/suppliers', { branchId: bf.param });
   const [q, setQ] = useState('');
   const [status, setStatus] = useState<'active' | 'inactive' | 'all'>('active');
   const [contract, setContract] = useState<string | undefined>();
@@ -145,6 +148,7 @@ export default function SuppliersPage() {
         extra={isManager && <Button type="primary" icon={<PlusOutlined />} onClick={() => open('new')}>Thêm nhà cung cấp</Button>} />
       <Card className="section-card">
         <div className="filter-bar">
+          {bf.filter}
           <Input allowClear prefix={<SearchOutlined />} placeholder="Tìm theo tên, người liên hệ, SĐT, số hợp đồng..." value={q} onChange={(e) => setQ(e.target.value)} style={{ maxWidth: 360 }} />
           <Select allowClear placeholder="Tình trạng hợp đồng" value={contract} onChange={setContract}
             options={[{ value: 'ACTIVE', label: 'Còn hiệu lực' }, { value: 'EXPIRING', label: 'Sắp hết hạn (≤ 30 ngày)' }, { value: 'EXPIRED', label: 'Hết hạn' }, { value: 'NONE', label: 'Chưa có hợp đồng' }]} style={{ minWidth: 220 }} />

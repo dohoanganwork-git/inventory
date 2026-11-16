@@ -83,7 +83,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const scopeBranchId = user?.branch ? user.branch.id : effectiveView;
   const scopeLabel = user?.branch ? user.branch.name
-    : effectiveView ? (branches.find((b) => b.id === effectiveView)?.name ?? '') : 'Tất cả cơ sở';
+    : effectiveView ? (branches.find((b) => b.id === effectiveView)?.name ?? '') : 'Cả hai cơ sở';
 
   const value = useMemo<AuthState>(() => ({
     user, loading, login, logout, refresh, setUser,

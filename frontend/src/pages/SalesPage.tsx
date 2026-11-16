@@ -10,23 +10,26 @@ import { useFetch } from '../utils/useFetch';
 import type { Item, Sales } from '../api/types';
 import { fmtDate, fmtDateTime, fmtMoney, fmtNumber, toIso } from '../utils/format';
 import { useAuth } from '../auth/AuthContext';
+import { useBranchFilter } from '../utils/useBranchFilter';
 
 export default function SalesPage() {
-  const { hasRole, canSeeValues, scopeBranchId, scopeLabel } = useAuth();
+  const { hasRole, canSeeValues } = useAuth();
+  const bf = useBranchFilter();
   const nav = useNavigate();
   const [range, setRange] = useState<[Dayjs | null, Dayjs | null] | null>(null);
   const [status, setStatus] = useState<string>();
   const [itemId, setItemId] = useState<string>();
   const { data: items } = useFetch<Item[]>('/items');
-  const { data, loading } = useFetch<Sales[]>('/sales', { from: toIso(range?.[0]), to: toIso(range?.[1]), status, itemId });
+  const { data, loading } = useFetch<Sales[]>('/sales', { branchId: bf.param, from: toIso(range?.[0]), to: toIso(range?.[1]), status, itemId });
 
   return (
     <>
-      <PageHeader title={`Doanh số POS / Phiếu xuất bán · ${scopeLabel}`}
+      <PageHeader title={`Doanh số POS / Phiếu xuất bán · ${bf.label}`}
         subtitle="Cuối ngày Quản lý mỗi cơ sở tải file doanh số theo hóa đơn xuất từ POS; hệ thống tạo phiếu xuất bán và trừ tồn kho của cơ sở (không kết nối trực tiếp POS)"
         extra={hasRole('MANAGER') && <Button type="primary" icon={<ExportOutlined />} onClick={() => nav('/phieu-xuat/nhap-pos')}>Nhập doanh số POS</Button>} />
       <Card className="section-card">
         <div className="filter-bar">
+          {bf.filter}
           <DatePicker.RangePicker format="DD/MM/YYYY" value={range} onChange={(v) => setRange(v)} placeholder={['Từ ngày', 'Đến ngày']} />
           <Select allowClear showSearch optionFilterProp="label" placeholder="Có chứa mặt hàng" value={itemId} onChange={setItemId} style={{ minWidth: 260 }}
             options={(items ?? []).map((i) => ({ value: i.id, label: `${i.code} – ${i.name}` }))} />
@@ -41,7 +44,7 @@ export default function SalesPage() {
           columns={[
             { title: 'Mã phiếu', dataIndex: 'code', width: 165, render: (v) => <b>{v}</b> },
             { title: 'Ngày bán', dataIndex: 'salesDate', width: 110, render: fmtDate },
-            ...(scopeBranchId ? [] : [{ title: 'Cơ sở', dataIndex: ['branch', 'name'], width: 100 }]),
+            ...(!bf.isAll ? [] : [{ title: 'Cơ sở', dataIndex: ['branch', 'name'], width: 100 }]),
             { title: 'Số hóa đơn', dataIndex: 'invoiceCount', width: 110, align: 'right', render: fmtNumber },
             { title: 'Tổng SL bán', dataIndex: 'totalQuantity', width: 120, align: 'right', render: fmtNumber },
             ...(canSeeValues ? [{ title: 'Doanh thu', dataIndex: 'totalAmount', width: 140, align: 'right' as const, render: fmtMoney }] : []),

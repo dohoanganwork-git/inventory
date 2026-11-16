@@ -11,6 +11,7 @@ import { download } from '../api/client';
 import type { Category, Item, StockStatus, Supplier } from '../api/types';
 import { fmtMoney, fmtMoneyShort, fmtNumber, normalize } from '../utils/format';
 import { useAuth } from '../auth/AuthContext';
+import { useBranchFilter } from '../utils/useBranchFilter';
 
 interface StockLike { currentStock: number; minStock: number; maxStock?: number; stockStatus: StockStatus }
 
@@ -26,11 +27,12 @@ function StockBar({ item }: { item: StockLike }) {
 }
 
 export default function InventoryPage() {
-  const { canSeeValues, scopeBranchId, scopeLabel, branches } = useAuth();
+  const { canSeeValues, branches } = useAuth();
+  const bf = useBranchFilter();
   // Kế toán xem "Tất cả cơ sở": hiển thị tồn của từng cơ sở cạnh nhau
-  const perBranch = !scopeBranchId && branches.length > 1;
+  const perBranch = bf.isAll && branches.length > 1;
   const [params] = useSearchParams();
-  const { data, loading } = useFetch<Item[]>('/items', { active: true });
+  const { data, loading } = useFetch<Item[]>('/items', { active: true, branchId: bf.param });
   const { data: categories } = useFetch<Category[]>('/categories');
   const { data: suppliers } = useFetch<Supplier[]>('/suppliers');
   const [q, setQ] = useState('');
@@ -51,10 +53,10 @@ export default function InventoryPage() {
 
   return (
     <>
-      <PageHeader title={`Tồn kho · ${scopeLabel}`} subtitle="Số lượng tồn của từng mặt hàng theo thời gian thực (cập nhật sau mỗi phiếu nhập, doanh số POS và điều chỉnh kiểm kê)"
+      <PageHeader title={`Tồn kho · ${bf.label}`} subtitle="Số lượng tồn của từng mặt hàng theo thời gian thực (cập nhật sau mỗi phiếu nhập, doanh số POS và điều chỉnh kiểm kê)"
         extra={<>
-          <Button icon={<FileExcelOutlined />} onClick={() => download('/reports/ton-kho/export', { format: 'xlsx' })}>Xuất Excel</Button>
-          <Button icon={<FilePdfOutlined />} onClick={() => download('/reports/ton-kho/export', { format: 'pdf' })}>Xuất PDF</Button>
+          <Button icon={<FileExcelOutlined />} onClick={() => download('/reports/ton-kho/export', { format: 'xlsx', branchId: bf.param })}>Xuất Excel</Button>
+          <Button icon={<FilePdfOutlined />} onClick={() => download('/reports/ton-kho/export', { format: 'pdf', branchId: bf.param })}>Xuất PDF</Button>
         </>} />
       <Row gutter={[16, 16]} style={{ marginBottom: 16 }}>
         <Col xs={12} md={6}><StatCard title="Mặt hàng đang hiển thị" value={rows.length} icon={<AppstoreOutlined />} tone="info" hint={`${fmtNumber(totalQty)} đơn vị tồn`} /></Col>
@@ -64,6 +66,7 @@ export default function InventoryPage() {
       </Row>
       <Card className="section-card">
         <div className="filter-bar">
+          {bf.filter}
           <Input allowClear prefix={<SearchOutlined />} placeholder="Tìm mặt hàng, mã hàng, mã POS..." value={q} onChange={(e) => setQ(e.target.value)} style={{ maxWidth: 300 }} />
           <Select allowClear placeholder="Loại hàng" value={categoryId} onChange={setCategoryId} options={(categories ?? []).map((c) => ({ value: c.id, label: c.name }))} />
           <Select allowClear showSearch optionFilterProp="label" placeholder="Nhà cung cấp" value={supplierId} onChange={setSupplierId} style={{ minWidth: 220 }}

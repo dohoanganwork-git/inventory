@@ -10,6 +10,7 @@ import { download } from '../api/client';
 import type { ReportColumn, ReportTable } from '../api/types';
 import { fmtDate, fmtMoney, fmtMoneyShort, fmtNumber, toIso } from '../utils/format';
 import { useAuth } from '../auth/AuthContext';
+import { useBranchFilter } from '../utils/useBranchFilter';
 
 const PRESETS: { label: string; value: [Dayjs, Dayjs] }[] = [
   { label: 'Tháng này', value: [dayjs().startOf('month'), dayjs()] },
@@ -37,13 +38,15 @@ export function cell(col: ReportColumn, v: unknown) {
 }
 
 export default function ReportsPage() {
-  const { canSeeValues, scopeLabel } = useAuth();
+  const { canSeeValues } = useAuth();
+  // Kế toán lọc theo một cơ sở hoặc cả hai; Quản lý, Nhân viên luôn xem cơ sở của mình.
+  const bf = useBranchFilter();
   const [params, setParams] = useSearchParams();
   const { data: types } = useFetch<{ key: string; title: string }[]>('/reports');
   const type = params.get('loai') ?? 'ton-kho';
   const [range, setRange] = useState<[Dayjs, Dayjs]>([dayjs().subtract(29, 'day'), dayjs()]);
   const usesRange = type !== 'ton-kho';
-  const query = usesRange ? { from: toIso(range[0]), to: toIso(range[1]) } : {};
+  const query = { ...(usesRange ? { from: toIso(range[0]), to: toIso(range[1]) } : {}), branchId: bf.param };
   const { data: report, loading, reload } = useFetch<ReportTable>(`/reports/${type}`, query);
 
   const columns = useMemo(() => (report?.columns ?? []).map((c) => ({
@@ -94,7 +97,7 @@ export default function ReportsPage() {
 
   return (
     <>
-      <PageHeader title={`Báo cáo thống kê · ${scopeLabel}`} subtitle={canSeeValues ? 'Tổng hợp tồn kho, nhập – xuất – tồn, tiêu thụ, công nợ và kiểm kê. Xuất Excel hoặc PDF.' : 'Nhân viên xem số liệu số lượng; số liệu giá trị và công nợ chỉ hiển thị với Quản lý và Kế toán.'} />
+      <PageHeader title={`Báo cáo thống kê · ${bf.label}`} subtitle={canSeeValues ? 'Tổng hợp tồn kho, nhập – xuất – tồn, tiêu thụ, công nợ và kiểm kê. Xuất Excel hoặc PDF.' : 'Nhân viên xem số liệu số lượng; số liệu giá trị và công nợ chỉ hiển thị với Quản lý và Kế toán.'} />
       <Card className="section-card" style={{ marginBottom: 16 }}>
         <Space direction="vertical" style={{ width: '100%' }} size={12}>
           <div style={{ overflowX: 'auto' }}>
@@ -102,6 +105,7 @@ export default function ReportsPage() {
               options={(types ?? []).map((t) => ({ label: (() => { const l = t.title.replace('Báo cáo ', ''); return l.charAt(0).toUpperCase() + l.slice(1); })(), value: t.key }))} />
           </div>
           <div className="filter-bar" style={{ marginBottom: 0 }}>
+            {bf.filter}
             {usesRange && <DatePicker.RangePicker format="DD/MM/YYYY" value={range} allowClear={false} presets={PRESETS}
               onChange={(v) => v && v[0] && v[1] && setRange([v[0], v[1]])} />}
             <Button icon={<ReloadOutlined />} onClick={reload}>Làm mới</Button>

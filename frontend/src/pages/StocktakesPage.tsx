@@ -12,11 +12,13 @@ import type { Stocktake } from '../api/types';
 import { ui } from '../utils/globals';
 import { fmtDate, fmtDateTime, toIso } from '../utils/format';
 import { useAuth } from '../auth/AuthContext';
+import { useBranchFilter } from '../utils/useBranchFilter';
 
 export default function StocktakesPage() {
-  const { hasRole, scopeBranchId, scopeLabel } = useAuth();
+  const { hasRole } = useAuth();
+  const bf = useBranchFilter();
   const nav = useNavigate();
-  const { data, loading } = useFetch<Stocktake[]>('/stocktakes');
+  const { data, loading } = useFetch<Stocktake[]>('/stocktakes', { branchId: bf.param });
   const [open, setOpen] = useState(false);
   const [countFile, setCountFile] = useState<File | null>(null);
   const [damageFile, setDamageFile] = useState<File | null>(null);
@@ -42,7 +44,7 @@ export default function StocktakesPage() {
 
   return (
     <>
-      <PageHeader title={`Kiểm kê & đối soát tồn kho · ${scopeLabel}`}
+      <PageHeader title={`Kiểm kê & đối soát tồn kho · ${bf.label}`}
         subtitle="Nhân viên tải file kiểm kê định kỳ; hệ thống so sánh với tồn sổ sách và đánh dấu chênh lệch. Tồn kho chỉ thay đổi khi Quản lý xác nhận điều chỉnh."
         extra={canUpload && <>
           <Button icon={<DownloadOutlined />} onClick={() => download('/templates/stocktake')}>Mẫu kiểm kê</Button>
@@ -59,12 +61,13 @@ export default function StocktakesPage() {
           action={<Button size="small" type="primary" onClick={() => nav(`/kiem-ke/${openOne.id}`)}>Mở đợt kiểm kê</Button>} />
       )}
       <Card className="section-card">
+        {bf.filter && <div className="filter-bar">{bf.filter}</div>}
         <Table<Stocktake> rowKey="id" loading={loading} dataSource={data ?? []} scroll={{ x: 960 }}
           rowClassName="row-clickable" onRow={(r) => ({ onClick: () => nav(`/kiem-ke/${r.id}`) })}
           locale={{ emptyText: 'Chưa có đợt kiểm kê nào' }}
           columns={[
             { title: 'Mã đợt', dataIndex: 'code', width: 165, render: (v) => <b>{v}</b> },
-            ...(scopeBranchId ? [] : [{ title: 'Cơ sở', dataIndex: ['branch', 'name'], width: 90 }]),
+            ...(!bf.isAll ? [] : [{ title: 'Cơ sở', dataIndex: ['branch', 'name'], width: 90 }]),
 
             { title: 'Ngày kiểm kê', dataIndex: 'stocktakeDate', width: 120, render: fmtDate },
             { title: 'Số MH kiểm', dataIndex: 'totalLines', width: 110, align: 'right' },

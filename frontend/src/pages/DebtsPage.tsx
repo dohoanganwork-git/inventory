@@ -13,19 +13,21 @@ import { download } from '../api/client';
 import type { Payment, Receipt, SupplierDebt } from '../api/types';
 import { fmtDate, fmtMoney, fmtMoneyShort, toIso } from '../utils/format';
 import { useAuth } from '../auth/AuthContext';
+import { useBranchFilter } from '../utils/useBranchFilter';
 
 export default function DebtsPage() {
-  const { hasRole, scopeBranchId, scopeLabel } = useAuth();
+  const { hasRole } = useAuth();
+  const bf = useBranchFilter();
   const isAccountant = hasRole('ACCOUNTANT');
   const nav = useNavigate();
   const [params, setParams] = useSearchParams();
   const tab = params.get('tab') ?? 'ncc';
-  const { data: summary, loading: l1, reload: r1 } = useFetch<SupplierDebt[]>('/debts/summary');
+  const { data: summary, loading: l1, reload: r1 } = useFetch<SupplierDebt[]>('/debts/summary', { branchId: bf.param });
   const [supplierId, setSupplierId] = useState<string>();
   const [debtStatus, setDebtStatus] = useState<string>();
-  const { data: receipts, loading: l2, reload: r2 } = useFetch<Receipt[]>('/receipts', { status: 'ACTIVE', supplierId, debtStatus, openDebt: debtStatus ? undefined : true });
+  const { data: receipts, loading: l2, reload: r2 } = useFetch<Receipt[]>('/receipts', { branchId: bf.param, status: 'ACTIVE', supplierId, debtStatus, openDebt: debtStatus ? undefined : true });
   const [range, setRange] = useState<[Dayjs | null, Dayjs | null] | null>(null);
-  const { data: payments, loading: l3, reload: r3 } = useFetch<Payment[]>('/payments', { from: toIso(range?.[0]), to: toIso(range?.[1]) });
+  const { data: payments, loading: l3, reload: r3 } = useFetch<Payment[]>('/payments', { branchId: bf.param, from: toIso(range?.[0]), to: toIso(range?.[1]) });
   const [selected, setSelected] = useState<string[]>([]);
   const [paying, setPaying] = useState<Receipt[] | null>(null);
 
@@ -40,10 +42,11 @@ export default function DebtsPage() {
 
   return (
     <>
-      <PageHeader title={`Công nợ nhà cung cấp · ${scopeLabel}`} subtitle="Theo dõi đơn nhập hàng, số đã thanh toán và còn nợ với từng nhà cung cấp"
+      <PageHeader title={`Công nợ nhà cung cấp · ${bf.label}`} subtitle="Theo dõi đơn nhập hàng, số đã thanh toán và còn nợ với từng nhà cung cấp"
         extra={<>
-          <Button icon={<FileExcelOutlined />} onClick={() => download('/reports/cong-no/export', { format: 'xlsx' })}>Xuất Excel</Button>
-          <Button icon={<FilePdfOutlined />} onClick={() => download('/reports/cong-no/export', { format: 'pdf' })}>Xuất PDF</Button>
+          {bf.filter}
+          <Button icon={<FileExcelOutlined />} onClick={() => download('/reports/cong-no/export', { format: 'xlsx', branchId: bf.param })}>Xuất Excel</Button>
+          <Button icon={<FilePdfOutlined />} onClick={() => download('/reports/cong-no/export', { format: 'pdf', branchId: bf.param })}>Xuất PDF</Button>
         </>} />
       <Row gutter={[16, 16]} style={{ marginBottom: 16 }}>
         <Col xs={24} md={8}><StatCard title="Tổng công nợ phải trả" value={fmtMoneyShort(totals.remain)} hint={fmtMoney(totals.remain)} icon={<DollarOutlined />} tone="info" /></Col>
@@ -97,7 +100,7 @@ export default function DebtsPage() {
                     getCheckboxProps: (r) => ({ disabled: (r.remainingAmount ?? 0) <= 0 }) } : undefined}
                   columns={[
                     { title: 'Mã phiếu', dataIndex: 'code', width: 165, render: (v, r) => <a onClick={() => nav(`/phieu-nhap/${r.id}`)}><b>{v}</b></a> },
-                    ...(scopeBranchId ? [] : [{ title: 'Cơ sở', dataIndex: ['branch', 'name'], width: 90 }]),
+                    ...(!bf.isAll ? [] : [{ title: 'Cơ sở', dataIndex: ['branch', 'name'], width: 90 }]),
 
                     { title: 'Ngày nhập', dataIndex: 'receiptDate', width: 105, render: fmtDate },
                     { title: 'Nhà cung cấp', dataIndex: ['supplier', 'name'] },
@@ -125,7 +128,7 @@ export default function DebtsPage() {
                     { title: 'Ngày TT', dataIndex: 'paidAt', width: 105, render: fmtDate },
                     { title: 'Nhà cung cấp', dataIndex: ['supplier', 'name'] },
                     { title: 'Phiếu nhập', dataIndex: 'receiptCode', width: 140, render: (v, p) => <a onClick={() => nav(`/phieu-nhap/${p.receiptId}`)}>{v}</a> },
-                    ...(scopeBranchId ? [] : [{ title: 'Cơ sở', dataIndex: ['branch', 'name'], width: 90 }]),
+                    ...(!bf.isAll ? [] : [{ title: 'Cơ sở', dataIndex: ['branch', 'name'], width: 90 }]),
 
                     { title: 'Số tiền', dataIndex: 'amount', align: 'right', width: 130, render: (v) => <b>{fmtMoney(v)}</b> },
                     { title: 'Hình thức', dataIndex: 'method', width: 120 },

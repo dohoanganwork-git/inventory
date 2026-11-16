@@ -116,7 +116,7 @@ export default function AppLayout() {
             {canPickBranch ? (
               <Select className="branch-picker" value={scopeBranchId ?? ''} onChange={(v) => setViewBranchId(v || null)}
                 suffixIcon={<EnvironmentOutlined />} popupMatchSelectWidth={false} aria-label="Chọn cơ sở xem dữ liệu"
-                options={[{ value: '', label: 'Tất cả cơ sở' }, ...branches.map((b) => ({ value: b.id, label: b.name }))]} />
+                options={[{ value: '', label: 'Cả hai cơ sở' }, ...branches.map((b) => ({ value: b.id, label: b.name }))]} />
             ) : user?.branch ? (
               <Tag color="blue" icon={<EnvironmentOutlined />} className="branch-tag">{user.branch.name}</Tag>
             ) : null}
@@ -135,8 +135,7 @@ export default function AppLayout() {
           </Space>
         </Header>
         <Content className="app-content">
-          {/* Đổi cơ sở xem → dựng lại trang để tải lại dữ liệu theo cơ sở mới */}
-          <Outlet key={scopeBranchId ?? 'all'} />
+          <Outlet />
         </Content>
       </Layout>
     </Layout>

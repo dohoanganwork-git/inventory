@@ -9,9 +9,11 @@ import { useFetch } from '../utils/useFetch';
 import type { Receipt, Supplier } from '../api/types';
 import { fmtDate, fmtMoney, toIso } from '../utils/format';
 import { useAuth } from '../auth/AuthContext';
+import { useBranchFilter } from '../utils/useBranchFilter';
 
 export default function ReceiptsPage() {
-  const { hasRole, canSeeValues, scopeBranchId, scopeLabel } = useAuth();
+  const { hasRole, canSeeValues } = useAuth();
+  const bf = useBranchFilter();
   const nav = useNavigate();
   const [range, setRange] = useState<[Dayjs | null, Dayjs | null] | null>(null);
   const [supplierId, setSupplierId] = useState<string>();
@@ -21,15 +23,17 @@ export default function ReceiptsPage() {
   const [query, setQuery] = useState('');
   const { data: suppliers } = useFetch<Supplier[]>('/suppliers');
   const { data, loading } = useFetch<Receipt[]>('/receipts', {
+    branchId: bf.param,
     from: toIso(range?.[0]), to: toIso(range?.[1]), supplierId, status, debtStatus, q: query || undefined,
   });
 
   return (
     <>
-      <PageHeader title={`Phiếu nhập hàng · ${scopeLabel}`} subtitle="Mỗi phiếu nhập làm tăng tồn kho và tự động tạo công nợ với nhà cung cấp (mặc định thanh toán sau)"
+      <PageHeader title={`Phiếu nhập hàng · ${bf.label}`} subtitle="Mỗi phiếu nhập làm tăng tồn kho và tự động tạo công nợ với nhà cung cấp (mặc định thanh toán sau)"
         extra={hasRole('STAFF', 'MANAGER') && <Button type="primary" icon={<PlusOutlined />} onClick={() => nav('/phieu-nhap/tao')}>Tạo phiếu nhập</Button>} />
       <Card className="section-card">
         <div className="filter-bar">
+          {bf.filter}
           <Input allowClear prefix={<SearchOutlined />} placeholder="Mã phiếu, số hóa đơn, NCC... (Enter)" value={q}
             onChange={(e) => { setQ(e.target.value); if (!e.target.value) setQuery(''); }} onPressEnter={() => setQuery(q)} style={{ maxWidth: 280 }} />
           <DatePicker.RangePicker format="DD/MM/YYYY" value={range} onChange={(v) => setRange(v)} placeholder={['Từ ngày', 'Đến ngày']} />
@@ -49,7 +53,7 @@ export default function ReceiptsPage() {
           locale={{ emptyText: 'Không có phiếu nhập phù hợp' }}
           columns={[
             { title: 'Mã phiếu', dataIndex: 'code', width: 165, render: (v) => <b>{v}</b> },
-            ...(scopeBranchId ? [] : [{ title: 'Cơ sở', dataIndex: ['branch', 'name'], width: 90 }]),
+            ...(!bf.isAll ? [] : [{ title: 'Cơ sở', dataIndex: ['branch', 'name'], width: 90 }]),
 
             { title: 'Ngày nhập', dataIndex: 'receiptDate', width: 110, render: fmtDate },
             { title: 'Nhà cung cấp', dataIndex: ['supplier', 'name'] },

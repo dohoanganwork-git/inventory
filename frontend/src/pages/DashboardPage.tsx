@@ -13,13 +13,15 @@ import { StockStatusTag } from '../components/StatusTags';
 import { ColumnChart, RankChart } from '../components/Charts';
 import { fmtDate, fmtMoney, fmtMoneyShort, fmtNumber } from '../utils/format';
 import { roleLabel } from '../utils/labels';
+import { useBranchFilter } from '../utils/useBranchFilter';
 
 interface Task { text: string; to: string; tone: 'danger' | 'warning' | 'info'; icon: JSX.Element }
 
 export default function DashboardPage() {
-  const { user, hasRole, canSeeValues, scopeLabel, scopeBranchId } = useAuth();
+  const { user, hasRole, canSeeValues } = useAuth();
+  const bf = useBranchFilter();
   const nav = useNavigate();
-  const { data, loading } = useFetch<Dashboard>('/dashboard');
+  const { data, loading } = useFetch<Dashboard>('/dashboard', { branchId: bf.param });
 
   if (loading || !data) return <Skeleton active paragraph={{ rows: 10 }} />;
 
@@ -49,9 +51,10 @@ export default function DashboardPage() {
       <div className="page-header">
         <div>
           <Typography.Title level={3} style={{ margin: 0 }}>{greet}, {user?.fullName}</Typography.Title>
-          <div className="page-subtitle"><CalendarOutlined /> {dayjs().format('dddd, DD/MM/YYYY')} · Vai trò: {roleLabel[user?.role ?? '']} · Đang xem: <b>{scopeLabel}</b></div>
+          <div className="page-subtitle"><CalendarOutlined /> {dayjs().format('dddd, DD/MM/YYYY')} · Vai trò: {roleLabel[user?.role ?? '']} · Đang xem: <b>{bf.label}</b></div>
         </div>
         <Space wrap>
+          {bf.filter}
           {hasRole('STAFF', 'MANAGER') && <Button type="primary" icon={<ImportOutlined />} onClick={() => nav('/phieu-nhap/tao')}>Tạo phiếu nhập</Button>}
           {hasRole('MANAGER') && <Button icon={<ExportOutlined />} onClick={() => nav('/phieu-xuat/nhap-pos')}>Nhập doanh số POS</Button>}
           {hasRole('STAFF') && <Button icon={<AuditOutlined />} onClick={() => nav('/kiem-ke')}>Kiểm kê</Button>}
@@ -139,7 +142,7 @@ export default function DashboardPage() {
               scroll={{ x: 460 }}
               columns={[
                 { title: 'Mặt hàng', dataIndex: 'name', render: (v, r) => <><div>{v}</div><div className="muted small">
-                  {!scopeBranchId && r.stocks[0] ? `${r.stocks[0].branchName} · ` : ''}{r.supplier?.name}</div></> },
+                  {bf.isAll && r.stocks[0] ? `${r.stocks[0].branchName} · ` : ''}{r.supplier?.name}</div></> },
                 { title: 'Tồn', dataIndex: 'currentStock', align: 'right', width: 70, render: (v, r) => <b>{v} <span className="muted small">{r.unit}</span></b> },
                 { title: 'Mốc', dataIndex: 'minStock', align: 'right', width: 60 },
                 { title: 'Trạng thái', width: 120, render: (_, r) => <StockStatusTag status={r.stockStatus} stock={r.currentStock} /> },

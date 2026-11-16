@@ -12,12 +12,14 @@ import type { Category, Item, Supplier } from '../api/types';
 import { ui } from '../utils/globals';
 import { fmtMoney, normalize } from '../utils/format';
 import { useAuth } from '../auth/AuthContext';
+import { useBranchFilter } from '../utils/useBranchFilter';
 
 export default function ItemsPage() {
-  const { hasRole, scopeBranchId } = useAuth();
+  const { hasRole } = useAuth();
+  const bf = useBranchFilter();
   const isManager = hasRole('MANAGER');
   const [params] = useSearchParams();
-  const { data, loading, reload } = useFetch<Item[]>('/items');
+  const { data, loading, reload } = useFetch<Item[]>('/items', { branchId: bf.param });
   const { data: categories } = useFetch<Category[]>('/categories');
   const { data: suppliers } = useFetch<Supplier[]>('/suppliers');
   const [q, setQ] = useState('');
@@ -61,6 +63,7 @@ export default function ItemsPage() {
         extra={isManager && <Button type="primary" icon={<PlusOutlined />} onClick={() => setEditing('new')}>Thêm mặt hàng</Button>} />
       <Card className="section-card">
         <div className="filter-bar">
+          {bf.filter}
           <Input allowClear prefix={<SearchOutlined />} placeholder="Tìm theo tên, mã hàng, mã POS..." value={q} onChange={(e) => setQ(e.target.value)} style={{ maxWidth: 300 }} />
           <Select allowClear placeholder="Loại hàng" value={categoryId} onChange={setCategoryId}
             options={(categories ?? []).map((c) => ({ value: c.id, label: c.name }))} />
@@ -81,8 +84,8 @@ export default function ItemsPage() {
             { title: 'Loại hàng', dataIndex: ['category', 'name'], width: 130 },
             { title: 'Nhà cung cấp', dataIndex: ['supplier', 'name'], width: 160, render: (v) => v ?? '—' },
             { title: 'ĐVT', dataIndex: 'unit', width: 65 },
-            { title: scopeBranchId ? 'Tồn' : 'Tổng tồn', dataIndex: 'currentStock', width: 85, align: 'right', sorter: (a, b) => a.currentStock - b.currentStock,
-              render: (v, r) => (scopeBranchId || r.stocks.length < 2 ? v
+            { title: !bf.isAll ? 'Tồn' : 'Tổng tồn', dataIndex: 'currentStock', width: 85, align: 'right', sorter: (a, b) => a.currentStock - b.currentStock,
+              render: (v, r) => (!bf.isAll || r.stocks.length < 2 ? v
                 : <Tooltip title={r.stocks.map((x) => `${x.branchName}: ${x.currentStock}`).join(' · ')}><span className="dotted">{v}</span></Tooltip>) },
             { title: 'Mốc', dataIndex: 'minStock', width: 65, align: 'right' },
             { title: 'Giá bán', dataIndex: 'salePrice', width: 110, align: 'right', render: fmtMoney },

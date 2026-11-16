@@ -1,4 +1,4 @@
-import { Alert, Button, Card, Col, Input, Modal, Row, Segmented, Skeleton, Space, Table, Tabs } from 'antd';
+import { Alert, Button, Card, Col, Input, Modal, Row, Segmented, Select, Skeleton, Space, Table, Tabs } from 'antd';
 import { CheckCircleOutlined, UnlockOutlined, UploadOutlined, SyncOutlined } from '@ant-design/icons';
 import { useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
@@ -19,7 +19,9 @@ import { useAuth } from '../auth/AuthContext';
 export default function DebtReconDetailPage() {
   const { id } = useParams();
   const nav = useNavigate();
-  const { hasRole } = useAuth();
+  const { hasRole, branches } = useAuth();
+  // Kỳ đối soát gộp phiếu nhập của cả hai cơ sở; lọc xem theo từng cơ sở (dòng chưa có phiếu nhập luôn hiển thị)
+  const [branchCode, setBranchCode] = useState('');
   const { data: d, loading, setData } = useFetch<DebtRecon>(`/debt-reconciliations/${id}`);
   const [filter, setFilter] = useState<'all' | 'bad'>('bad');
   const [reupload, setReupload] = useState(false);
@@ -31,7 +33,8 @@ export default function DebtReconDetailPage() {
   if (loading && !d) return <Skeleton active />;
   if (!d) return null;
   const editable = hasRole('ACCOUNTANT') && d.status === 'IN_PROGRESS';
-  const lines = (d.lines ?? []).filter((l) => filter === 'all' || l.result !== 'MATCHED');
+  const lines = (d.lines ?? []).filter((l) => (filter === 'all' || l.result !== 'MATCHED')
+    && (!branchCode || !l.branchCode || l.branchCode === branchCode));
 
   const saveNote = async (l: DebtReconLine) => {
     const note = notes[l.id];
@@ -111,6 +114,8 @@ export default function DebtReconDetailPage() {
                 <div className="filter-bar">
                   <Segmented value={filter} onChange={(v) => setFilter(v as typeof filter)}
                     options={[{ label: `Chênh lệch (${d.mismatchCount})`, value: 'bad' }, { label: `Tất cả (${d.lines?.length ?? 0})`, value: 'all' }]} />
+                  <Select value={branchCode} onChange={setBranchCode} style={{ minWidth: 160 }} aria-label="Lọc theo cơ sở"
+                    options={[{ value: '', label: 'Cả hai cơ sở' }, ...branches.map((b) => ({ value: b.code, label: b.name }))]} />
                 </div>
                 <Table<DebtReconLine> size="small" rowKey="id" dataSource={lines} pagination={false} scroll={{ x: 1100 }}
                   locale={{ emptyText: 'Không có mục chênh lệch' }}
