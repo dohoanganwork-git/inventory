@@ -70,6 +70,19 @@ public class CatalogController {
         return catalogService.updateSupplier(id, req, file, currentUser.get());
     }
 
+    /** Gia hạn hợp đồng: lập hợp đồng mới, hợp đồng hiện tại chuyển vào lịch sử. */
+    @PostMapping(value = "/suppliers/{id}/contract-renewal", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @PreAuthorize("hasRole('MANAGER')")
+    public SupplierDto renewContract(@PathVariable String id, @Valid @RequestPart("data") ContractRenewRequest req,
+                                     @RequestPart(value = "contractFile", required = false) MultipartFile file) {
+        return catalogService.renewContract(id, req, file, currentUser.get());
+    }
+
+    @GetMapping("/suppliers/{id}/contracts")
+    public List<ContractHistoryDto> contractHistory(@PathVariable String id) {
+        return catalogService.contractHistory(id);
+    }
+
     @PatchMapping("/suppliers/{id}/status")
     @PreAuthorize("hasRole('MANAGER')")
     public void supplierStatus(@PathVariable String id, @RequestBody StatusRequest req) {

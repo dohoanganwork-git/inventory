@@ -9,6 +9,7 @@ import vn.songdem.inventory.domain.*;
 import vn.songdem.inventory.dto.CatalogDtos.*;
 import vn.songdem.inventory.dto.CommonDtos.FileDto;
 import vn.songdem.inventory.dto.CommonDtos.RefDto;
+import vn.songdem.inventory.dto.CommonDtos.UserRef;
 import vn.songdem.inventory.repository.*;
 import vn.songdem.inventory.util.TextUtil;
 import vn.songdem.inventory.web.ApiException;
@@ -24,6 +25,7 @@ import java.util.stream.Collectors;
 public class CatalogService {
     private final CategoryRepository categoryRepository;
     private final SupplierRepository supplierRepository;
+    private final SupplierContractRepository contractRepository;
     private final ItemRepository itemRepository;
     private final GoodsReceiptRepository receiptRepository;
     private final StockMovementRepository movementRepository;
@@ -178,6 +180,55 @@ public class CatalogService {
         }
         auditService.log("SUPPLIER", s.getId(), s.getCode(), "UPDATE", null, null, actor);
         return toDto(s, itemRepository.countBySupplierId(id), null);
+    }
+
+    /**
+     * Gia hạn hợp đồng: lưu hợp đồng hiện tại vào lịch sử rồi lập hợp đồng mới cho nhà cung cấp.
+     * Hợp đồng mới phải có số khác các hợp đồng đã có và bắt đầu không sớm hơn hợp đồng hiện tại.
+     */
+    @Transactional
+    public SupplierDto renewContract(String id, ContractRenewRequest req, MultipartFile contractFile, User actor) {
+        Supplier s = supplierRepository.findById(id).orElseThrow(() -> ApiException.notFound("Không tìm thấy nhà cung cấp"));
+        if (!s.isActive()) throw ApiException.badRequest("Nhà cung cấp đã ngừng hợp tác, hãy hợp tác lại trước khi gia hạn hợp đồng");
+        String no = req.contractNo().trim();
+        if (!req.contractEnd().isAfter(req.contractStart())) throw ApiException.badRequest("Ngày kết thúc phải sau ngày bắt đầu");
+        if (s.getContractNo() != null && s.getContractNo().equalsIgnoreCase(no)
+                || contractRepository.existsBySupplierIdAndContractNoIgnoreCase(id, no)) {
+            throw ApiException.conflict("DUPLICATE_CONTRACT", "Số hợp đồng \"" + no + "\" đã được dùng cho nhà cung cấp này");
+        }
+        if (s.getContractStart() != null && req.contractStart().isBefore(s.getContractStart())) {
+            throw ApiException.badRequest("Hợp đồng mới phải bắt đầu từ ngày " + SalesService.fmt(s.getContractStart()) + " trở về sau");
+        }
+        String old = s.getContractNo();
+        if (old != null || s.getContractStart() != null || s.getContractEnd() != null || s.getContractFile() != null) {
+            SupplierContract h = new SupplierContract();
+            h.setSupplier(s);
+            h.setContractNo(old);
+            h.setContractStart(s.getContractStart());
+            h.setContractEnd(s.getContractEnd());
+            h.setContractNote(s.getContractNote());
+            h.setContractFile(s.getContractFile());
+            h.setReplacedByNo(no);
+            h.setArchivedBy(actor);
+            contractRepository.save(h);
+        }
+        s.setContractNo(no);
+        s.setContractStart(req.contractStart());
+        s.setContractEnd(req.contractEnd());
+        s.setContractNote(TextUtil.trimToNull(req.contractNote()));
+        s.setContractFile(contractFile != null && !contractFile.isEmpty()
+                ? fileStorageService.store(contractFile, FileStorageService.DOCUMENT_EXT, "Tệp hợp đồng", "CONTRACT", actor) : null);
+        auditService.log("SUPPLIER", s.getId(), s.getCode(), "RENEW_CONTRACT", null,
+                (old == null ? "Lập hợp đồng " : "Gia hạn hợp đồng " + old + " → ") + no + " (" + SalesService.fmt(req.contractStart())
+                        + " – " + SalesService.fmt(req.contractEnd()) + ")", actor);
+        return toDto(s, itemRepository.countBySupplierId(id), null);
+    }
+
+    @Transactional(readOnly = true)
+    public List<ContractHistoryDto> contractHistory(String id) {
+        return contractRepository.findHistory(id).stream().map(c -> new ContractHistoryDto(c.getId(), c.getContractNo(),
+                c.getContractStart(), c.getContractEnd(), c.getContractNote(), FileDto.of(c.getContractFile()), c.getReplacedByNo(),
+                UserRef.of(c.getArchivedBy()), c.getArchivedAt())).toList();
     }
 
     @Transactional

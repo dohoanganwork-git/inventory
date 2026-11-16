@@ -284,6 +284,27 @@ class BusinessFlowTest {
     }
 
     @Test
+    void renewContractArchivesOldContract() {
+        LocalDate t = LocalDate.now();
+        catalogService.renewContract(supplierId, new ContractRenewRequest("HD-01", t.minusMonths(12), t.minusDays(5), "Hợp đồng đầu"), null, manager);
+        assertThat(catalogService.contractHistory(supplierId)).isEmpty(); // chưa có hợp đồng trước đó
+        var dto = catalogService.renewContract(supplierId, new ContractRenewRequest("HD-02", t, t.plusYears(1), null), null, manager);
+        assertThat(dto.contractNo()).isEqualTo("HD-02");
+        assertThat(dto.contractStatus()).isEqualTo("ACTIVE");
+        var history = catalogService.contractHistory(supplierId);
+        assertThat(history).hasSize(1);
+        assertThat(history.get(0).contractNo()).isEqualTo("HD-01");
+        assertThat(history.get(0).replacedByNo()).isEqualTo("HD-02");
+        // Trùng số hợp đồng cũ, ngày kết thúc trước ngày bắt đầu, bắt đầu sớm hơn hợp đồng hiện tại → từ chối
+        assertThatThrownBy(() -> catalogService.renewContract(supplierId, new ContractRenewRequest("hd-01", t.plusDays(1), t.plusYears(2), null), null, manager))
+                .isInstanceOf(ApiException.class).hasMessageContaining("đã được dùng");
+        assertThatThrownBy(() -> catalogService.renewContract(supplierId, new ContractRenewRequest("HD-03", t.plusDays(5), t.plusDays(1), null), null, manager))
+                .isInstanceOf(ApiException.class).hasMessageContaining("sau ngày bắt đầu");
+        assertThatThrownBy(() -> catalogService.renewContract(supplierId, new ContractRenewRequest("HD-03", t.minusDays(1), t.plusYears(1), null), null, manager))
+                .isInstanceOf(ApiException.class).hasMessageContaining("trở về sau");
+    }
+
+    @Test
     void lastManagerCannotBeDeactivatedOrSelfDemoted() {
         assertThatThrownBy(() -> userService.setActive(manager.getId(), false, manager))
                 .isInstanceOf(ApiException.class).hasMessageContaining("tự vô hiệu hóa");

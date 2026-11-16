@@ -4,6 +4,7 @@ import jakarta.validation.Valid;
 import jakarta.validation.constraints.*;
 import vn.songdem.inventory.dto.CommonDtos.FileDto;
 import vn.songdem.inventory.dto.CommonDtos.RefDto;
+import vn.songdem.inventory.dto.CommonDtos.UserRef;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -41,6 +42,16 @@ public final class CatalogDtos {
                               String contractNo, LocalDate contractStart, LocalDate contractEnd, String contractNote,
                               String contractStatus, FileDto contractFile, boolean active, long itemCount,
                               BigDecimal openDebt, LocalDateTime createdAt) {}
+
+    /** Gia hạn hợp đồng: tạo hợp đồng mới thay thế hợp đồng hiện tại (hợp đồng cũ được lưu vào lịch sử). */
+    public record ContractRenewRequest(
+            @NotBlank(message = "Vui lòng nhập số hợp đồng mới") @Size(max = 50, message = "Số hợp đồng tối đa 50 ký tự") String contractNo,
+            @NotNull(message = "Vui lòng chọn ngày bắt đầu") LocalDate contractStart,
+            @NotNull(message = "Vui lòng chọn ngày kết thúc") LocalDate contractEnd,
+            String contractNote) {}
+
+    public record ContractHistoryDto(String id, String contractNo, LocalDate contractStart, LocalDate contractEnd, String contractNote,
+                                     FileDto contractFile, String replacedByNo, UserRef archivedBy, LocalDateTime archivedAt) {}
 
     /** Mốc cảnh báo của mặt hàng tại một cơ sở (khai báo khi thêm mặt hàng – UC_07). */
     public record BranchThreshold(@NotBlank String branchId,

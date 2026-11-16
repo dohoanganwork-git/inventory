@@ -12,6 +12,11 @@ export interface User {
   role: Role; roleLabel: string; branch?: Ref | null; active: boolean; createdAt: string;
 }
 
+export interface ContractHistory {
+  id: string; contractNo?: string; contractStart?: string; contractEnd?: string; contractNote?: string; contractFile?: FileInfo;
+  replacedByNo?: string; archivedBy?: UserRef; archivedAt: string;
+}
+
 export interface Category { id: string; code: string; name: string; description?: string; active: boolean; itemCount: number; createdAt: string }
 
 export interface Supplier {

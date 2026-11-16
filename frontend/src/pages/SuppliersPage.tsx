@@ -1,5 +1,5 @@
-import { Button, Card, Col, DatePicker, Descriptions, Divider, Drawer, Form, Input, Modal, Row, Segmented, Select, Space, Table, Tabs, Tooltip } from 'antd';
-import { EditOutlined, PlusOutlined, StopOutlined, CheckOutlined, SearchOutlined, PhoneOutlined, MailOutlined, EyeOutlined } from '@ant-design/icons';
+import { Alert, Button, Card, Col, DatePicker, Descriptions, Divider, Drawer, Empty, Form, Input, Modal, Row, Segmented, Select, Space, Table, Tabs, Tooltip } from 'antd';
+import { EditOutlined, PlusOutlined, StopOutlined, CheckOutlined, SearchOutlined, PhoneOutlined, MailOutlined, EyeOutlined, FileSyncOutlined } from '@ant-design/icons';
 import dayjs from 'dayjs';
 import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -9,26 +9,36 @@ import FileLink from '../components/FileLink';
 import UploadField from '../components/UploadField';
 import { useFetch } from '../utils/useFetch';
 import { api, multipart, showError } from '../api/client';
-import type { Item, Receipt, Supplier } from '../api/types';
+import type { ContractHistory, Item, Receipt, Supplier } from '../api/types';
+import ContractRenewModal from '../components/ContractRenewModal';
 import { ui } from '../utils/globals';
 import { fmtDate, fmtMoney, normalize, toIso } from '../utils/format';
 import { PAYMENT_METHODS } from '../utils/labels';
 import { useAuth } from '../auth/AuthContext';
 import { useBranchFilter } from '../utils/useBranchFilter';
 
-function SupplierDrawer({ id, onClose, onEdit }: { id: string | null; onClose: () => void; onEdit?: (s: Supplier) => void }) {
+function SupplierDrawer({ id, onClose, onEdit, onRenew, version }: {
+  id: string | null; onClose: () => void; onEdit?: (s: Supplier) => void; onRenew?: (s: Supplier) => void; version: number;
+}) {
   const nav = useNavigate();
   const { canSeeValues } = useAuth();
   const bf = useBranchFilter();
-  const { data: s } = useFetch<Supplier>(id ? `/suppliers/${id}` : null, { branchId: bf.param });
+  const { data: s } = useFetch<Supplier>(id ? `/suppliers/${id}` : null, { branchId: bf.param, v: version });
+  const { data: history } = useFetch<ContractHistory[]>(id ? `/suppliers/${id}/contracts` : null, { v: version });
+  const [tab, setTab] = useState('info');
+  const needRenew = (x: Supplier) => x.contractStatus === 'EXPIRED' || x.contractStatus === 'EXPIRING' || x.contractStatus === 'NONE';
   const { data: items } = useFetch<Item[]>(id ? '/items' : null, { supplierId: id, branchId: bf.param });
   const { data: receipts } = useFetch<Receipt[]>(id ? '/receipts' : null, { supplierId: id, branchId: bf.param });
   const shown = s && s.id === id ? s : null;
   return (
     <Drawer open={!!id} onClose={onClose} width={Math.min(820, window.innerWidth)} title={shown?.name ?? 'Nhà cung cấp'}
-      extra={shown && onEdit && <Button icon={<EditOutlined />} onClick={() => onEdit(shown)}>Chỉnh sửa</Button>}>
+      extra={shown && <Space>
+        {onRenew && shown.active && <Button type={needRenew(shown) ? 'primary' : 'default'} icon={<FileSyncOutlined />} onClick={() => onRenew(shown)}>Gia hạn hợp đồng</Button>}
+        {onEdit && <Button icon={<EditOutlined />} onClick={() => onEdit(shown)}>Chỉnh sửa</Button>}
+      </Space>}
+      afterOpenChange={(o) => { if (!o) setTab('info'); }}>
       {shown && (
-        <Tabs items={[
+        <Tabs activeKey={tab} onChange={setTab} items={[
           {
             key: 'info', label: 'Thông tin liên hệ', children: (
               <Descriptions bordered size="small" column={1} className="kv-grid">
@@ -46,7 +56,15 @@ function SupplierDrawer({ id, onClose, onEdit }: { id: string | null; onClose: (
             ),
           },
           {
-            key: 'contract', label: 'Hợp đồng', children: (
+            key: 'contract', label: `Hợp đồng${history?.length ? ` (${history.length + 1})` : ''}`, children: (
+              <>
+              {shown.active && (shown.contractStatus === 'EXPIRED' || shown.contractStatus === 'EXPIRING') && (
+                <Alert type={shown.contractStatus === 'EXPIRED' ? 'error' : 'warning'} showIcon style={{ marginBottom: 12 }}
+                  message={shown.contractStatus === 'EXPIRED' ? `Hợp đồng đã hết hạn ngày ${fmtDate(shown.contractEnd)}` : `Hợp đồng sắp hết hạn (${fmtDate(shown.contractEnd)})`}
+                  description="Lập hợp đồng mới để tiếp tục hợp tác; hợp đồng hiện tại sẽ được lưu vào lịch sử."
+                  action={onRenew && <Button size="small" type="primary" icon={<FileSyncOutlined />} onClick={() => onRenew(shown)}>Gia hạn</Button>} />
+              )}
+              <div className="sub-title">Hợp đồng hiện tại</div>
               <Descriptions bordered size="small" column={1} className="kv-grid">
                 <Descriptions.Item label="Số hợp đồng">{shown.contractNo ?? '—'}</Descriptions.Item>
                 <Descriptions.Item label="Hiệu lực">{shown.contractStart || shown.contractEnd ? `${fmtDate(shown.contractStart)} → ${fmtDate(shown.contractEnd)}` : '—'}</Descriptions.Item>
@@ -54,6 +72,18 @@ function SupplierDrawer({ id, onClose, onEdit }: { id: string | null; onClose: (
                 <Descriptions.Item label="Điều khoản / ghi chú"><div style={{ whiteSpace: 'pre-line' }}>{shown.contractNote ?? '—'}</div></Descriptions.Item>
                 <Descriptions.Item label="Tệp hợp đồng"><FileLink file={shown.contractFile} /></Descriptions.Item>
               </Descriptions>
+              <div className="sub-title" style={{ marginTop: 20 }}>Lịch sử hợp đồng</div>
+              {history && history.length > 0 ? (
+                <Table<ContractHistory> size="small" rowKey="id" dataSource={history} pagination={false} scroll={{ x: 640 }}
+                  columns={[
+                    { title: 'Số hợp đồng', dataIndex: 'contractNo', render: (v) => <b>{v ?? '—'}</b> },
+                    { title: 'Hiệu lực', render: (_, h) => `${fmtDate(h.contractStart)} → ${fmtDate(h.contractEnd)}` },
+                    { title: 'Tệp', dataIndex: 'contractFile', render: (f) => (f ? <FileLink file={f} /> : '—') },
+                    { title: 'Thay bằng', dataIndex: 'replacedByNo', render: (v) => v ?? '—' },
+                    { title: 'Gia hạn bởi', render: (_, h) => <>{h.archivedBy?.fullName ?? '—'}<div className="muted small">{fmtDate(h.archivedAt)}</div></> },
+                  ]} />
+              ) : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="Chưa có hợp đồng cũ" />}
+              </>
             ),
           },
           {
@@ -105,6 +135,8 @@ export default function SuppliersPage() {
   const [contract, setContract] = useState<string | undefined>();
   const [viewing, setViewing] = useState<string | null>(null);
   const [editing, setEditing] = useState<Supplier | 'new' | null>(null);
+  const [renewing, setRenewing] = useState<Supplier | null>(null);
+  const [version, setVersion] = useState(0);
   const [file, setFile] = useState<File | null>(null);
   const [saving, setSaving] = useState(false);
   const [form] = Form.useForm();
@@ -168,17 +200,22 @@ export default function SuppliersPage() {
               sorter: (a: Supplier, b: Supplier) => (a.openDebt ?? 0) - (b.openDebt ?? 0) }] : []),
             { title: 'Trạng thái', dataIndex: 'active', width: 140, render: (v) => <ActiveTag active={v} on="Đang hợp tác" off="Ngừng hợp tác" /> },
             {
-              title: 'Thao tác', fixed: 'right', width: isManager ? 140 : 70, render: (_, r) => (
+              title: 'Thao tác', fixed: 'right', width: isManager ? 180 : 70, render: (_, r) => (
                 <Space onClick={(e) => e.stopPropagation()}>
                   <Tooltip title="Xem chi tiết"><Button icon={<EyeOutlined />} onClick={() => setViewing(r.id)} /></Tooltip>
                   {isManager && <Tooltip title="Chỉnh sửa"><Button icon={<EditOutlined />} onClick={() => open(r)} /></Tooltip>}
+                  {isManager && r.active && <Tooltip title="Gia hạn hợp đồng"><Button icon={<FileSyncOutlined />} onClick={() => setRenewing(r)}
+                    type={r.contractStatus === 'EXPIRED' || r.contractStatus === 'EXPIRING' ? 'primary' : 'default'} /></Tooltip>}
                   {isManager && <Tooltip title={r.active ? 'Ngừng hợp tác' : 'Hợp tác lại'}><Button icon={r.active ? <StopOutlined /> : <CheckOutlined />} onClick={() => toggle(r)} /></Tooltip>}
                 </Space>
               ),
             },
           ]} />
       </Card>
-      <SupplierDrawer id={viewing} onClose={() => setViewing(null)} onEdit={isManager ? open : undefined} />
+      <SupplierDrawer id={viewing} onClose={() => setViewing(null)} onEdit={isManager ? open : undefined}
+        onRenew={isManager ? setRenewing : undefined} version={version} />
+      <ContractRenewModal supplier={renewing} onClose={() => setRenewing(null)}
+        onSaved={() => { setRenewing(null); setVersion((x) => x + 1); reload(); }} />
       <Modal open={!!editing} title={editing === 'new' ? 'Thêm nhà cung cấp' : 'Chỉnh sửa nhà cung cấp'} onOk={save} onCancel={() => setEditing(null)}
         okText="Lưu" cancelText="Hủy" confirmLoading={saving} width={760} destroyOnHidden>
         <Form form={form} layout="vertical" preserve={false} initialValues={supplierInitialValues(editing)}>
