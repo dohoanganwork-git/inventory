@@ -46,17 +46,17 @@ export default function ReceiptsPage() {
               options={[{ value: 'UNPAID', label: 'Chưa thanh toán' }, { value: 'PARTIAL', label: 'Trả một phần' }, { value: 'PAID', label: 'Đã thanh toán' }]} />
           )}
         </div>
-        <Table<Receipt> rowKey="id" loading={loading} dataSource={data ?? []} scroll={{ x: 1000 }}
+        <Table<Receipt> rowKey="id" loading={loading} dataSource={data ?? []} scroll={{ x: 1250 }}
           pagination={{ pageSize: 20, hideOnSinglePage: true, showTotal: (t) => `${t} phiếu` }}
           rowClassName={(r) => `row-clickable ${r.status === 'CANCELLED' ? 'row-muted' : ''}`}
           onRow={(r) => ({ onClick: () => nav(`/phieu-nhap/${r.id}`) })}
           locale={{ emptyText: 'Không có phiếu nhập phù hợp' }}
           columns={[
             { title: 'Mã phiếu', dataIndex: 'code', width: 165, render: (v) => <b>{v}</b> },
-            ...(!bf.isAll ? [] : [{ title: 'Cơ sở', dataIndex: ['branch', 'name'], width: 90 }]),
+            ...(!bf.isAll ? [] : [{ title: 'Cơ sở', dataIndex: ['branch', 'name'], width: 100, render: (v: string) => <span style={{ whiteSpace: 'nowrap' }}>{v}</span> }]),
 
             { title: 'Ngày nhập', dataIndex: 'receiptDate', width: 110, render: fmtDate },
-            { title: 'Nhà cung cấp', dataIndex: ['supplier', 'name'] },
+            { title: 'Nhà cung cấp', dataIndex: ['supplier', 'name'], width: 210 },
             { title: 'Số hóa đơn', dataIndex: 'invoiceNo', width: 140 },
             { title: 'Mặt hàng / SL', width: 120, render: (_, r) => `${r.lineCount} MH · ${r.totalQuantity}` },
             { title: 'Tổng tiền', dataIndex: 'totalAmount', width: 140, align: 'right', render: (v) => <b>{fmtMoney(v)}</b> },

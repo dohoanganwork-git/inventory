@@ -36,7 +36,7 @@ export default function SalesPage() {
           <Select allowClear placeholder="Trạng thái" value={status} onChange={setStatus}
             options={[{ value: 'ACTIVE', label: 'Đã ghi nhận' }, { value: 'CANCELLED', label: 'Đã hủy' }]} />
         </div>
-        <Table<Sales> rowKey="id" loading={loading} dataSource={data ?? []} scroll={{ x: 980 }}
+        <Table<Sales> rowKey="id" loading={loading} dataSource={data ?? []} scroll={{ x: 1100 }}
           pagination={{ pageSize: 20, hideOnSinglePage: true, showTotal: (t) => `${t} phiếu` }}
           rowClassName={(r) => `row-clickable ${r.status === 'CANCELLED' ? 'row-muted' : ''}`}
           onRow={(r) => ({ onClick: () => nav(`/phieu-xuat/${r.id}`) })}

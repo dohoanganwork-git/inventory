@@ -62,12 +62,12 @@ export default function StocktakesPage() {
       )}
       <Card className="section-card">
         {bf.filter && <div className="filter-bar">{bf.filter}</div>}
-        <Table<Stocktake> rowKey="id" loading={loading} dataSource={data ?? []} scroll={{ x: 960 }}
+        <Table<Stocktake> rowKey="id" loading={loading} dataSource={data ?? []} scroll={{ x: 1060 }}
           rowClassName="row-clickable" onRow={(r) => ({ onClick: () => nav(`/kiem-ke/${r.id}`) })}
           locale={{ emptyText: 'Chưa có đợt kiểm kê nào' }}
           columns={[
             { title: 'Mã đợt', dataIndex: 'code', width: 165, render: (v) => <b>{v}</b> },
-            ...(!bf.isAll ? [] : [{ title: 'Cơ sở', dataIndex: ['branch', 'name'], width: 90 }]),
+            ...(!bf.isAll ? [] : [{ title: 'Cơ sở', dataIndex: ['branch', 'name'], width: 100, render: (v: string) => <span style={{ whiteSpace: 'nowrap' }}>{v}</span> }]),
 
             { title: 'Ngày kiểm kê', dataIndex: 'stocktakeDate', width: 120, render: fmtDate },
             { title: 'Số MH kiểm', dataIndex: 'totalLines', width: 110, align: 'right' },

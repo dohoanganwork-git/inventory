@@ -95,15 +95,15 @@ export default function DebtsPage() {
                   )}
                 </div>
                 {isAccountant && !sameSupplier && <Alert type="warning" showIcon style={{ marginBottom: 12 }} message="Chỉ thanh toán gộp được các phiếu của cùng một nhà cung cấp" />}
-                <Table<Receipt> rowKey="id" loading={l2} dataSource={receipts ?? []} scroll={{ x: 1000 }} pagination={{ pageSize: 20, hideOnSinglePage: true }}
+                <Table<Receipt> rowKey="id" loading={l2} dataSource={receipts ?? []} scroll={{ x: 1650 }} tableLayout="fixed" pagination={{ pageSize: 20, hideOnSinglePage: true }}
                   rowSelection={isAccountant ? { selectedRowKeys: selected, onChange: (k) => setSelected(k as string[]),
                     getCheckboxProps: (r) => ({ disabled: (r.remainingAmount ?? 0) <= 0 }) } : undefined}
                   columns={[
                     { title: 'Mã phiếu', dataIndex: 'code', width: 165, render: (v, r) => <a onClick={() => nav(`/phieu-nhap/${r.id}`)}><b>{v}</b></a> },
-                    ...(!bf.isAll ? [] : [{ title: 'Cơ sở', dataIndex: ['branch', 'name'], width: 90 }]),
+                    ...(!bf.isAll ? [] : [{ title: 'Cơ sở', dataIndex: ['branch', 'name'], width: 100, render: (v: string) => <span style={{ whiteSpace: 'nowrap' }}>{v}</span> }]),
 
                     { title: 'Ngày nhập', dataIndex: 'receiptDate', width: 105, render: fmtDate },
-                    { title: 'Nhà cung cấp', dataIndex: ['supplier', 'name'] },
+                    { title: 'Nhà cung cấp', dataIndex: ['supplier', 'name'], width: 210 },
                     { title: 'Số HĐ', dataIndex: 'invoiceNo', width: 130 },
                     { title: 'Tổng tiền', dataIndex: 'totalAmount', align: 'right', width: 130, render: fmtMoney },
                     { title: 'Đã trả', dataIndex: 'paidAmount', align: 'right', width: 120, render: fmtMoney },
@@ -122,13 +122,13 @@ export default function DebtsPage() {
                 <div className="filter-bar">
                   <DatePicker.RangePicker format="DD/MM/YYYY" value={range} onChange={(v) => setRange(v)} placeholder={['Từ ngày', 'Đến ngày']} />
                 </div>
-                <Table<Payment> rowKey="id" loading={l3} dataSource={payments ?? []} scroll={{ x: 900 }} pagination={{ pageSize: 20, hideOnSinglePage: true }}
+                <Table<Payment> rowKey="id" loading={l3} dataSource={payments ?? []} scroll={{ x: 1150 }} pagination={{ pageSize: 20, hideOnSinglePage: true }}
                   columns={[
                     { title: 'Mã', dataIndex: 'code', width: 130 },
                     { title: 'Ngày TT', dataIndex: 'paidAt', width: 105, render: fmtDate },
-                    { title: 'Nhà cung cấp', dataIndex: ['supplier', 'name'] },
+                    { title: 'Nhà cung cấp', dataIndex: ['supplier', 'name'], width: 210 },
                     { title: 'Phiếu nhập', dataIndex: 'receiptCode', width: 140, render: (v, p) => <a onClick={() => nav(`/phieu-nhap/${p.receiptId}`)}>{v}</a> },
-                    ...(!bf.isAll ? [] : [{ title: 'Cơ sở', dataIndex: ['branch', 'name'], width: 90 }]),
+                    ...(!bf.isAll ? [] : [{ title: 'Cơ sở', dataIndex: ['branch', 'name'], width: 100, render: (v: string) => <span style={{ whiteSpace: 'nowrap' }}>{v}</span> }]),
 
                     { title: 'Số tiền', dataIndex: 'amount', align: 'right', width: 130, render: (v) => <b>{fmtMoney(v)}</b> },
                     { title: 'Hình thức', dataIndex: 'method', width: 120 },
