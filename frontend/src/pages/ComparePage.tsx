@@ -116,13 +116,15 @@ export default function ComparePage() {
       sorter: (a: Row, b: Row) => (stockOf(a)?.currentStock ?? -1) - (stockOf(b)?.currentStock ?? -1),
     },
     {
-      title: <Tooltip title="Mốc tồn thấp / Mức tồn tối đa tại cơ sở">Mốc / Tối đa</Tooltip>, key: 'threshold', width: 190,
+      title: <Tooltip title="Mốc tồn thấp / Mức tồn tối đa tại cơ sở">Mốc / Tối đa</Tooltip>, key: 'threshold', width: 120,
       render: (_: unknown, r: Row) => {
         const i = stockOf(r);
         if (!i) return null;
         return <span style={{ whiteSpace: 'nowrap' }}>
-          <span style={{ display: 'inline-block', minWidth: 62 }}>{i.minStock} / {i.maxStock ?? '—'}</span>
-          <Button size="small" icon={<SettingOutlined />} onClick={() => setEditing({ item: i, row: r })}>Sửa mốc</Button>
+          <span style={{ display: 'inline-block', minWidth: 68 }}>{i.minStock} / {i.maxStock ?? '—'}</span>
+          <Tooltip title="Sửa mốc cảnh báo và tồn tối đa">
+            <Button size="small" icon={<SettingOutlined />} aria-label="Sửa mốc" onClick={() => setEditing({ item: i, row: r })} />
+          </Tooltip>
         </span>;
       },
     },
