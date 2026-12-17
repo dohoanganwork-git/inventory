@@ -63,12 +63,12 @@ public class NotificationService {
 
     @Transactional(readOnly = true)
     public List<NotificationDto> list(String userId, int limit) {
-        return repository.findByUserIdOrderByCreatedAtDesc(userId, PageRequest.of(0, limit)).stream().map(NotificationDto::of).toList();
+        return repository.findByUserIdAndTypeNotOrderByCreatedAtDesc(userId, NotificationType.OVER_SOLD, PageRequest.of(0, limit)).stream().map(NotificationDto::of).toList();
     }
 
     @Transactional(readOnly = true)
     public long unread(String userId) {
-        return repository.countByUserIdAndReadFalse(userId);
+        return repository.countByUserIdAndReadFalseAndTypeNot(userId, NotificationType.OVER_SOLD);
     }
 
     @Transactional

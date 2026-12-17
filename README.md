@@ -39,13 +39,13 @@ Kế toán không gắn cơ sở, xem cả hai và chọn cơ sở xem ở góc 
 | | UC_05 Tạo tài khoản · UC_06 Sửa / vô hiệu hóa / kích hoạt lại (không xóa; chặn tự vô hiệu hóa và khóa Quản lý cuối cùng) | *Tài khoản người dùng* (Quản lý) |
 | Quản lý danh mục | UC_07 Thêm · UC_08 Sửa / ngừng sử dụng (cảnh báo khi còn tồn) · UC_09 Xem, tìm kiếm theo bộ lọc | *Loại hàng*, *Mặt hàng* (mã, mã POS, ĐVT, mốc cảnh báo), *Nhà cung cấp & hợp đồng* (liên hệ, hợp đồng, tệp hợp đồng) |
 | Nhập / xuất | UC_10 Tạo phiếu nhập – Nhân viên (tăng tồn, tự tạo công nợ, cảnh báo trùng số hóa đơn; Quản lý chỉ xem, sửa, hủy) | *Phiếu nhập hàng* → *Tạo phiếu nhập* |
-| | UC_11 Nhập file doanh số POS (xem trước, chặn nhập trùng ngày, báo mã lạ, trừ tồn tối thiểu bằng 0, cảnh báo bán vượt tồn) | *Doanh số POS* → *Nhập doanh số POS* |
+| | UC_11 Nhập file doanh số POS (xem trước, chặn nhập trùng ngày, báo mã lạ, từ chối khi số lượng bán lớn hơn tồn kho của cơ sở) | *Doanh số POS* → *Nhập doanh số POS* |
 | | UC_12 Sửa / hủy phiếu nhập, phiếu xuất (chỉ Quản lý, bắt buộc lý do, lưu lịch sử; chặn khi phiếu đã có thanh toán hoặc làm tồn âm) · UC_13 Lịch sử phiếu | Chi tiết phiếu nhập / phiếu xuất |
 | Công nợ | UC_14 Xem đơn nhập & công nợ theo NCC · UC_15 Thanh toán (một hoặc nhiều phiếu cùng NCC, kèm minh chứng) · UC_16 Sửa / hủy thanh toán (kèm lý do) | *Công nợ nhà cung cấp*, chi tiết phiếu nhập |
 | | UC_17 Đối soát công nợ theo kỳ bằng file hóa đơn NCC: đánh dấu khớp / lệch tiền / lệch số đã trả / hóa đơn chưa có phiếu / phiếu không có trong file; ghi chú, tải lại, hoàn tất & khóa kỳ, mở lại kỳ | *Đối soát công nợ* |
 | Tồn kho | UC_18 Xem tồn kho theo thời gian thực (lọc theo loại, NCC, trạng thái tồn; thẻ kho từng mặt hàng) | *Tồn kho*, *Mặt hàng* |
 | Kiểm kê & đối soát kho | UC_19 Tải file tồn thực tế + file hỏng/hủy · UC_20 Thay file / gửi file kiểm kê lại · UC_21 Xem kết quả đối soát · UC_22 Xác nhận điều chỉnh (toàn bộ hoặc một phần) · UC_23 Yêu cầu kiểm kê lại | *Kiểm kê & đối soát kho* |
-| Cảnh báo | UC_24 Thiết lập mốc cảnh báo (và mức tồn tối đa) · UC_25 Xem cảnh báo tồn thấp, hết hàng, tồn vượt mức, bán vượt tồn + thông báo (chuông) | *Cảnh báo tồn kho*, chuông thông báo |
+| Cảnh báo | UC_24 Thiết lập mốc cảnh báo (và mức tồn tối đa) · UC_25 Xem cảnh báo tồn thấp, hết hàng, tồn vượt mức + thông báo (chuông) | *Cảnh báo tồn kho*, chuông thông báo |
 | Báo cáo | UC_26 (Quản lý, Kế toán – Nhân viên không xem báo cáo): Giá trị tồn kho · Nhập – xuất – tồn · Tiêu thụ (kèm hàng không bán được) · Công nợ NCC · Kiểm kê & tỉ lệ chính xác kho, lọc theo cơ sở. Xuất **Excel** và **PDF** | *Báo cáo thống kê* |
 | So sánh 2 cơ sở | UC_27 So sánh mặt hàng bán chạy theo tuần/tháng (xếp hạng từng cơ sở, đồng hạng, chênh lệch, cảnh báo thiếu ngày dữ liệu) · UC_28 Tỉ lệ khách mua = số hóa đơn có mặt hàng ÷ tổng hóa đơn × 100% (chỉ Kế toán) | *So sánh 2 cơ sở* |
 

@@ -1,5 +1,5 @@
-import { Button, Card, DatePicker, Select, Table, Tag } from 'antd';
-import { ExportOutlined, WarningOutlined } from '@ant-design/icons';
+import { Button, Card, DatePicker, Select, Table } from 'antd';
+import { ExportOutlined } from '@ant-design/icons';
 import type { Dayjs } from 'dayjs';
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -48,7 +48,6 @@ export default function SalesPage() {
             { title: 'Số hóa đơn', dataIndex: 'invoiceCount', width: 110, align: 'right', render: fmtNumber },
             { title: 'Tổng SL bán', dataIndex: 'totalQuantity', width: 120, align: 'right', render: fmtNumber },
             ...(canSeeValues ? [{ title: 'Doanh thu', dataIndex: 'totalAmount', width: 140, align: 'right' as const, render: fmtMoney }] : []),
-            { title: 'Bán vượt tồn', dataIndex: 'overQuantity', width: 130, render: (v: number) => (v > 0 ? <Tag color="error" icon={<WarningOutlined />}>Vượt {v}</Tag> : <span className="muted">—</span>) },
             { title: 'File gốc', dataIndex: 'originalFile', render: (f) => <span onClick={(e) => e.stopPropagation()}><FileLink file={f} /></span> },
             { title: 'Người nhập', width: 170, render: (_, r) => <>{r.importedBy?.fullName}<div className="muted small">{fmtDateTime(r.importedAt)}</div></> },
             { title: 'Trạng thái', dataIndex: 'status', width: 120, render: (v) => <DocStatusTag status={v} /> },

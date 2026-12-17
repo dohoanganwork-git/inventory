@@ -64,29 +64,29 @@ export interface Receipt {
 /** Một dòng hóa đơn POS – mặt hàng. */
 export interface SalesLine {
   id: string; invoiceCode: string; item: Ref; unit: string; quantity: number; deductedQuantity: number; unitPrice: number; amount: number;
-  stockBefore: number; stockAfter: number; overQuantity: number;
+  stockBefore: number; stockAfter: number;
 }
 
 /** Tổng hợp theo mặt hàng của một phiếu xuất. */
 export interface SalesItem {
-  item: Ref; unit: string; quantity: number; invoiceCount: number; amount: number; stockBefore: number; stockAfter: number; overQuantity: number;
+  item: Ref; unit: string; quantity: number; invoiceCount: number; amount: number; stockBefore: number; stockAfter: number;
 }
 
 export interface Sales {
   id: string; code: string; branch: Ref; salesDate: string; invoiceCount: number; totalQuantity: number; totalAmount: number;
-  overQuantity: number; status: 'ACTIVE' | 'CANCELLED'; lineCount: number; cancelReason?: string; importedBy?: UserRef;
+  status: 'ACTIVE' | 'CANCELLED'; lineCount: number; cancelReason?: string; importedBy?: UserRef;
   cancelledBy?: UserRef; importedAt: string; originalFile?: FileInfo; items?: SalesItem[]; lines?: SalesLine[]; history?: AuditEntry[];
 }
 
 export interface SalesPreviewRow {
   rowNumber: number; posCode: string; fileName?: string; itemId?: string; itemCode?: string; itemName?: string; unit?: string;
-  quantity: number; invoiceCount: number; amount?: number; currentStock: number; stockAfter: number; overQuantity: number;
+  quantity: number; invoiceCount: number; amount?: number; currentStock: number; stockAfter: number; insufficient: boolean;
   lowStockAfter: boolean;
 }
 
 export interface SalesPreview {
   salesDate?: string; fileName: string; branch: Ref; rows: SalesPreviewRow[]; errors: string[]; invoiceCount: number;
-  lineCount: number; totalQuantity: number; totalAmount: number; overItems: number; lowStockItems: number; canImport: boolean;
+  lineCount: number; totalQuantity: number; totalAmount: number; lowStockItems: number; canImport: boolean;
 }
 
 export interface SupplierDebt {
@@ -128,7 +128,6 @@ export interface Notification { id: string; type: string; title: string; message
 
 export interface Alerts {
   lowStock: Item[]; overStock: Item[]; outOfStock: number;
-  overSold: { salesId: string; salesCode: string; branch: Ref; salesDate: string; item: Ref; unit: string; quantity: number; stockBefore: number; overQuantity: number }[];
 }
 
 export interface ReportColumn { key: string; title: string; type: 'text' | 'int' | 'money' | 'percent' | 'date' }

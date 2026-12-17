@@ -33,5 +33,6 @@ public final class Enums {
     }
 
     /** Loại thông báo. */
+    /** OVER_SOLD: chỉ còn để đọc các thông báo cũ – hệ thống không còn ghi nhận bán vượt tồn. */
     public enum NotificationType { LOW_STOCK, OVER_SOLD, STOCKTAKE, RECOUNT, DEBT, SYSTEM }
 }

@@ -209,8 +209,7 @@ public class DataSeeder implements CommandLineRunner {
                 String tag = "-BS" + day.format(ymd) + site.branch().getCode().substring(site.branch().getCode().length() - 1);
                 safely("nhập hàng " + fmt(day), () -> restock(site, day, newReceipts, sup -> sup.substring(0, 2) + tag));
                 if (day.equals(stocktakeDay)) extensionStocktake(site, day);
-                String over = site == s1 && day.equals(until.minusDays(2)) && seeds.containsKey("RIESLING") ? "RIESLING" : null;
-                if (safely("doanh số POS " + site.branch().getName() + " " + fmt(day), () -> sales(site, day, over))) salesDays[0]++;
+                if (safely("doanh số POS " + site.branch().getName() + " " + fmt(day), () -> sales(site, day))) salesDays[0]++;
             }
             for (ReceiptDto r : newReceipts) {
                 if (r.receiptDate().equals(day.minusDays(14)) && !latePayers.contains(r.supplier().code())) {
@@ -444,7 +443,7 @@ public class DataSeeder implements CommandLineRunner {
     }
 
     /** Doanh số POS cuối ngày theo từng hóa đơn (mỗi hóa đơn là một lượt khách). */
-    private void sales(Site site, LocalDate d, String overSoldCode) {
+    private void sales(Site site, LocalDate d) {
         boolean weekend = d.getDayOfWeek().getValue() >= 5;
         int guests = (int) Math.round((weekend ? site.weekendGuests() : site.weekdayGuests()) * (0.85 + rnd.nextDouble() * 0.3));
         Map<String, Integer> left = new HashMap<>();
@@ -475,14 +474,6 @@ public class DataSeeder implements CommandLineRunner {
                    .append(q).append(',').append(s.price()).append('\n');
                 lines++;
             }
-        }
-        if (overSoldCode != null) {
-            // Hóa đơn bán vượt tồn (POS vẫn bán được do tồn sổ sách lệch thực tế)
-            ItemSeed s = seeds.get(overSoldCode);
-            int q = Math.max(0, left.get(overSoldCode)) + 2;
-            csv.append(prefix).append(String.format("%03d", ++inv)).append(',').append(day).append(',').append(s.pos())
-               .append(",\"").append(s.name()).append("\",").append(q).append(',').append(s.price()).append('\n');
-            lines++;
         }
         if (lines == 0) return;
         salesService.importSales(site.branch(), "doanh-so-pos-" + site.branch().getCode().toLowerCase() + "-" + d + ".csv", "text/csv",
@@ -625,8 +616,8 @@ public class DataSeeder implements CommandLineRunner {
                 int over = Math.max(5, 60 - stock(cs1, "TOTE-LW") + 15);
                 r.put("lw2", receipt(staff, "LWMERCH", "MD-0057", d, 30, "TOTE-LW", over));
             }
-            sales(s1, d, ago == 3 ? "HNC-DAO" : null);
-            sales(s2, d, ago == 5 ? "CD-MUSE" : null);
+            sales(s1, d);
+            sales(s2, d);
         }
 
         // Đối soát công nợ (gộp phiếu nhập của cả hai cơ sở): Bewine đã hoàn tất, Tê Tê đang xử lý chênh lệch

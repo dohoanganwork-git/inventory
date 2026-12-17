@@ -180,8 +180,9 @@ public class SalesService {
             }
         }
         List<SalesPreviewRow> rows = new ArrayList<>();
-        int totalQty = 0, overItems = 0, lowItems = 0;
+        int totalQty = 0, lowItems = 0;
         BigDecimal total = BigDecimal.ZERO;
+        List<String> overList = new ArrayList<>();
         for (Resolved r : byItem.values()) {
             Item it = r.item();
             int qty = r.lines().stream().mapToInt(InvoiceLine::quantity).sum();
@@ -191,20 +192,24 @@ public class SalesService {
             int stock = inventoryService.stockFor(branch, it).getCurrentStock();
             int min = inventoryService.stockFor(branch, it).getMinStock();
             int after = Math.max(0, stock - qty);
-            int over = Math.max(0, qty - stock);
-            if (over > 0) overItems++;
-            if (after <= min) lowItems++;
+            if (qty > stock) overList.add(it.getCode() + " – " + it.getName() + " (bán " + qty + ", tồn " + stock + ")");
+            else if (after <= min) lowItems++;
             totalQty += qty;
             total = total.add(amount);
             rows.add(new SalesPreviewRow(r.lines().get(0).rowNumber(), it.getPosCode(), r.lines().get(0).fileName(), it.getId(),
-                    it.getCode(), it.getName(), it.getUnit(), qty, inv, amount, stock, after, over, after <= min));
+                    it.getCode(), it.getName(), it.getUnit(), qty, inv, amount, stock, after, qty > stock, after <= min));
         }
         for (var e : unknown.entrySet()) {
             int qty = parsed.lines().stream().filter(l -> l.posCode().equals(e.getKey())).mapToInt(InvoiceLine::quantity).sum();
-            rows.add(new SalesPreviewRow(0, e.getKey(), e.getValue(), null, null, null, null, qty, 0, BigDecimal.ZERO, 0, 0, 0, false));
+            rows.add(new SalesPreviewRow(0, e.getKey(), e.getValue(), null, null, null, null, qty, 0, BigDecimal.ZERO, 0, 0, false, false));
+        }
+        // Không cho nhập khi số lượng bán lớn hơn tồn kho của cơ sở (tồn kho phải khớp số đã bán)
+        if (!overList.isEmpty()) {
+            errors.add("Có " + overList.size() + " mặt hàng có số lượng bán lớn hơn tồn kho của " + branch.getName() + ": "
+                    + String.join("; ", overList) + ". Vui lòng kiểm tra phiếu nhập hoặc kiểm kê trước khi nhập doanh số.");
         }
         return new SalesPreview(parsed.salesDate(), fileName, RefDto.of(branch), rows, errors, invoices.size(), parsed.lines().size(),
-                totalQty, total, overItems, lowItems, errors.isEmpty() && !byItem.isEmpty());
+                totalQty, total, lowItems, errors.isEmpty() && !byItem.isEmpty());
     }
 
     /** Bước 4–7: xác nhận nhập, lưu file gốc, ghi nhận từng dòng hóa đơn, trừ tồn kho của cơ sở. */
@@ -242,9 +247,8 @@ public class SalesService {
             byItem.computeIfAbsent(it, k -> new ArrayList<>()).add(l);
         }
         var batch = inventoryService.batch();
-        int no = 1, totalQty = 0, totalOver = 0;
+        int no = 1, totalQty = 0;
         BigDecimal total = BigDecimal.ZERO;
-        List<String> overList = new ArrayList<>();
         Set<String> invoices = new HashSet<>();
         for (var e : byItem.entrySet()) {
             Item it = e.getKey();
@@ -268,26 +272,18 @@ public class SalesService {
                 running -= deducted;
                 line.setStockAfter(running);
                 line.setDeductedQuantity(deducted);
-                line.setOverQuantity(l.quantity() - deducted);
+                line.setOverQuantity(0);
                 s.getLines().add(line);
                 totalQty += l.quantity();
-                totalOver += line.getOverQuantity();
                 total = total.add(line.getUnitPrice().multiply(BigDecimal.valueOf(l.quantity())));
                 invoices.add(l.invoiceCode().toUpperCase(Locale.ROOT));
             }
-            int over = itemQty - Math.min(itemQty, before);
-            if (over > 0) overList.add(it.getName() + ": bán " + itemQty + ", tồn " + before + " (vượt " + over + ")");
         }
         s.setInvoiceCount(invoices.size());
         s.setTotalQuantity(totalQty);
         s.setTotalAmount(total);
-        s.setOverQuantity(totalOver);
+        s.setOverQuantity(0);
         inventoryService.finish(batch, "nhập doanh số POS ngày " + fmt(date));
-        if (!overList.isEmpty()) {
-            notificationService.notifyBranchRoles(branch, EnumSet.of(Role.MANAGER), NotificationType.OVER_SOLD,
-                    "Bán vượt tồn kho ngày " + fmt(date) + " tại " + branch.getCode() + " (" + overList.size() + " mặt hàng)",
-                    String.join("; ", overList) + ". Tồn kho đã được đặt về 0, vui lòng kiểm tra.", "/phieu-xuat/" + s.getId());
-        }
         auditService.log("SALES", s.getId(), s.getCode(), "IMPORT", null,
                 "File: " + fileName + " · " + invoices.size() + " hóa đơn", actor);
         return toDto(s, true);
@@ -339,8 +335,7 @@ public class SalesService {
         if (detail) {
             lines = s.getLines().stream().map(l -> new SalesLineDto(l.getId(), l.getInvoiceCode(), RefDto.of(l.getItem()), l.getItem().getUnit(),
                     l.getQuantity(), l.getDeductedQuantity(), l.getUnitPrice(),
-                    l.getUnitPrice().multiply(BigDecimal.valueOf(l.getQuantity())), l.getStockBefore(), l.getStockAfter(),
-                    l.getOverQuantity())).toList();
+                    l.getUnitPrice().multiply(BigDecimal.valueOf(l.getQuantity())), l.getStockBefore(), l.getStockAfter())).toList();
             Map<String, List<SalesExportLine>> byItem = new LinkedHashMap<>();
             s.getLines().forEach(l -> byItem.computeIfAbsent(l.getItem().getId(), k -> new ArrayList<>()).add(l));
             items = byItem.values().stream().map(ls -> {
@@ -350,12 +345,12 @@ public class SalesService {
                 BigDecimal amount = ls.stream().map(l -> l.getUnitPrice().multiply(BigDecimal.valueOf(l.getQuantity())))
                         .reduce(BigDecimal.ZERO, BigDecimal::add);
                 return new SalesItemDto(RefDto.of(it), it.getUnit(), qty, inv, amount, ls.get(0).getStockBefore(),
-                        ls.get(ls.size() - 1).getStockAfter(), ls.stream().mapToInt(SalesExportLine::getOverQuantity).sum());
+                        ls.get(ls.size() - 1).getStockAfter());
             }).sorted(Comparator.comparingInt(SalesItemDto::quantity).reversed()).toList();
             history = auditService.history(List.of(s.getId()));
         }
         return new SalesDto(s.getId(), s.getCode(), RefDto.of(s.getBranch()), s.getSalesDate(), s.getInvoiceCount(), s.getTotalQuantity(),
-                s.getTotalAmount(), s.getOverQuantity(), s.getStatus().name(), s.getLines().size(), s.getCancelReason(),
+                s.getTotalAmount(), s.getStatus().name(), s.getLines().size(), s.getCancelReason(),
                 UserRef.of(s.getImportedBy()), UserRef.of(s.getCancelledBy()), s.getImportedAt(), FileDto.of(s.getOriginalFile()),
                 items, lines, history);
     }
@@ -376,7 +371,7 @@ public class SalesService {
         req.lines().forEach(l -> newQty.put(l.lineId(), l.quantity()));
         var batch = inventoryService.batch();
         StringBuilder detail = new StringBuilder();
-        int totalQty = 0, totalOver = 0;
+        int totalQty = 0;
         BigDecimal total = BigDecimal.ZERO;
         for (SalesExportLine l : s.getLines()) {
             Integer q = newQty.get(l.getId());
@@ -387,6 +382,10 @@ public class SalesService {
                             "SALES", s.getId(), s.getCode(), "Sửa phiếu xuất (hoàn lại): " + req.reason(), actor, true);
                 }
                 int before = stock.getCurrentStock();
+                if (q > before) {
+                    throw ApiException.badRequest("Số lượng mới của " + l.getItem().getName() + " (hóa đơn " + l.getInvoiceCode() + ": " + q
+                            + ") lớn hơn tồn kho hiện có (" + before + "). Không thể sửa.");
+                }
                 int applied = q == 0 ? 0 : inventoryService.change(batch, stock, -q, MovementType.SALE_EDIT, s.getSalesDate(),
                         "SALES", s.getId(), s.getCode(), "Sửa phiếu xuất (trừ lại): " + req.reason(), actor, true);
                 detail.append("HĐ ").append(l.getInvoiceCode()).append(" – ").append(l.getItem().getName()).append(": ")
@@ -395,16 +394,15 @@ public class SalesService {
                 l.setDeductedQuantity(-applied);
                 l.setStockBefore(before);
                 l.setStockAfter(stock.getCurrentStock());
-                l.setOverQuantity(q + applied);
+                l.setOverQuantity(0);
             }
             totalQty += l.getQuantity();
-            totalOver += l.getOverQuantity();
             total = total.add(l.getUnitPrice().multiply(BigDecimal.valueOf(l.getQuantity())));
         }
         if (detail.isEmpty()) throw ApiException.badRequest("Không có thay đổi nào");
         s.setTotalQuantity(totalQty);
         s.setTotalAmount(total);
-        s.setOverQuantity(totalOver);
+        s.setOverQuantity(0);
         s.setInvoiceCount((int) s.getLines().stream().filter(l -> l.getQuantity() > 0).map(SalesExportLine::getInvoiceCode)
                 .filter(Objects::nonNull).distinct().count());
         auditService.log("SALES", s.getId(), s.getCode(), "UPDATE", req.reason().trim(), detail.toString(), actor);

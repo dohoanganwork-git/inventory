@@ -1,6 +1,6 @@
 import { Badge, Button, Empty, List, Popover, Space, Typography } from 'antd';
 import {
-  BellOutlined, WarningOutlined, FileSearchOutlined, SyncOutlined, DollarOutlined, ExclamationCircleOutlined, InfoCircleOutlined,
+  BellOutlined, WarningOutlined, FileSearchOutlined, SyncOutlined, DollarOutlined, InfoCircleOutlined,
 } from '@ant-design/icons';
 import { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -15,7 +15,6 @@ dayjs.locale('vi');
 
 const ICONS: Record<string, JSX.Element> = {
   LOW_STOCK: <WarningOutlined style={{ color: '#c98500' }} />,
-  OVER_SOLD: <ExclamationCircleOutlined style={{ color: '#c4320a' }} />,
   STOCKTAKE: <FileSearchOutlined style={{ color: '#256abf' }} />,
   RECOUNT: <SyncOutlined style={{ color: '#256abf' }} />,
   DEBT: <DollarOutlined style={{ color: '#6250d6' }} />,

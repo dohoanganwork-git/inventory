@@ -64,7 +64,7 @@ export default function SalesImportPage() {
                   <li>File gồm từng dòng hóa đơn – mặt hàng: <b>Mã hóa đơn, Ngày bán, Mã hàng POS, Số lượng, Đơn giá</b>.</li>
                   <li>Ngày bán được đọc từ file; mỗi file chỉ chứa doanh số của một ngày.</li>
                   <li>Mỗi mã hóa đơn là một lượt khách (dùng tính tỉ lệ khách mua). Mã hóa đơn đã nhập sẽ bị từ chối.</li>
-                  <li>Bán vượt tồn: tồn đặt về 0 và cảnh báo cho Quản lý.</li>
+                  <li>Số lượng bán của mặt hàng nào lớn hơn tồn kho của cơ sở thì file bị từ chối, cần kiểm tra phiếu nhập hoặc kiểm kê trước.</li>
                 </ul>} />
             </Col>
             <Col xs={24} md={12}>
@@ -78,11 +78,10 @@ export default function SalesImportPage() {
         {step === 1 && preview && (
           <>
             <Row gutter={[16, 16]} style={{ marginBottom: 16 }}>
-              <Col xs={12} md={5}><StatCard title="Ngày bán (trong file)" value={preview.salesDate ? fmtDate(preview.salesDate) : '—'} hint={`${preview.branch.name} · ${preview.fileName}`} /></Col>
-              <Col xs={12} md={5}><StatCard title="Số hóa đơn (lượt khách)" value={fmtNumber(preview.invoiceCount)} hint={`${fmtNumber(preview.lineCount)} dòng hóa đơn`} tone="info" /></Col>
-              <Col xs={12} md={5}><StatCard title="Tổng số lượng bán" value={fmtNumber(preview.totalQuantity)} hint={`${preview.rows.length} mặt hàng · ${fmtMoney(preview.totalAmount)}`} /></Col>
-              <Col xs={12} md={5}><StatCard title="Bán vượt tồn" value={preview.overItems} tone={preview.overItems ? 'danger' : 'success'} hint="mặt hàng" /></Col>
-              <Col xs={12} md={4}><StatCard title="Sẽ dưới mốc" value={preview.lowStockItems} tone={preview.lowStockItems ? 'warning' : 'success'} hint="mặt hàng" /></Col>
+              <Col xs={12} md={6}><StatCard title="Ngày bán (trong file)" value={preview.salesDate ? fmtDate(preview.salesDate) : '—'} hint={`${preview.branch.name} · ${preview.fileName}`} /></Col>
+              <Col xs={12} md={6}><StatCard title="Số hóa đơn (lượt khách)" value={fmtNumber(preview.invoiceCount)} hint={`${fmtNumber(preview.lineCount)} dòng hóa đơn`} tone="info" /></Col>
+              <Col xs={12} md={6}><StatCard title="Tổng số lượng bán" value={fmtNumber(preview.totalQuantity)} hint={`${preview.rows.length} mặt hàng · ${fmtMoney(preview.totalAmount)}`} /></Col>
+              <Col xs={12} md={6}><StatCard title="Sẽ dưới mốc" value={preview.lowStockItems} tone={preview.lowStockItems ? 'warning' : 'success'} hint="mặt hàng" /></Col>
             </Row>
             {preview.errors.length > 0 && (
               <Alert type="error" showIcon style={{ marginBottom: 16 }} message="File chưa thể nhập – vui lòng sửa file hoặc bổ sung danh mục rồi tải lại"
@@ -90,7 +89,7 @@ export default function SalesImportPage() {
             )}
             <div className="muted small" style={{ marginBottom: 8 }}>Bảng xem trước đã gộp theo mặt hàng; chi tiết từng hóa đơn được lưu sau khi xác nhận.</div>
             <Table<SalesPreviewRow> size="small" rowKey="rowNumber" dataSource={preview.rows} pagination={false} scroll={{ x: 900, y: 460 }}
-              rowClassName={(r) => (!r.itemId ? 'row-danger' : r.overQuantity > 0 ? 'row-danger' : r.lowStockAfter ? 'row-warn' : '')}
+              rowClassName={(r) => (!r.itemId || r.insufficient ? 'row-danger' : r.lowStockAfter ? 'row-warn' : '')}
               columns={[
                 { title: 'Mã POS', dataIndex: 'posCode', width: 110 },
                 { title: 'Mặt hàng', render: (_, r) => (r.itemId ? r.itemName : <Tag color="error">Không có trong danh mục{r.fileName ? `: ${r.fileName}` : ''}</Tag>) },
@@ -99,8 +98,8 @@ export default function SalesImportPage() {
                 { title: 'Thành tiền', dataIndex: 'amount', align: 'right', width: 120, render: fmtMoney },
                 { title: 'Tồn hiện tại', dataIndex: 'currentStock', align: 'right', width: 110 },
                 { title: 'Tồn sau khi trừ', dataIndex: 'stockAfter', align: 'right', width: 120, render: (v) => <b>{v}</b> },
-                { title: 'Ghi chú', width: 170, render: (_, r) => (r.overQuantity > 0
-                  ? <Tag color="error" icon={<WarningOutlined />}>Bán vượt tồn {r.overQuantity}</Tag>
+                { title: 'Ghi chú', width: 170, render: (_, r) => (r.insufficient
+                  ? <Tag color="error" icon={<WarningOutlined />}>Không đủ tồn kho</Tag>
                   : r.lowStockAfter && r.itemId ? <Tag color="warning">Dưới mốc cảnh báo</Tag> : null) },
               ]} />
             <Space style={{ marginTop: 16, width: '100%', justifyContent: 'flex-end' }} wrap>
@@ -114,7 +113,7 @@ export default function SalesImportPage() {
 
         {step === 2 && result && (
           <Result status="success" title={`Đã tạo phiếu xuất bán ${result.code}`}
-            subTitle={`${result.branch.name} · doanh số ngày ${fmtDate(result.salesDate)}: ${fmtNumber(result.invoiceCount)} hóa đơn, ${fmtNumber(result.totalQuantity)} sản phẩm. File gốc đã được lưu.${result.overQuantity ? ` Có ${result.overQuantity} sản phẩm bán vượt tồn – đã gửi cảnh báo.` : ''}`}
+            subTitle={`${result.branch.name} · doanh số ngày ${fmtDate(result.salesDate)}: ${fmtNumber(result.invoiceCount)} hóa đơn, ${fmtNumber(result.totalQuantity)} sản phẩm. File gốc đã được lưu.`}
             extra={[
               <Button type="primary" key="view" onClick={() => nav(`/phieu-xuat/${result.id}`)}>Xem phiếu xuất</Button>,
               <Button key="more" onClick={reset}>Nhập file ngày khác</Button>,

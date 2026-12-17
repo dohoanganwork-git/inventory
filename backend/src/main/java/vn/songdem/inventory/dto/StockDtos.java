@@ -42,25 +42,25 @@ public final class StockDtos {
 
     /** Một dòng hóa đơn POS (một mặt hàng trong một hóa đơn). */
     public record SalesLineDto(String id, String invoiceCode, RefDto item, String unit, int quantity, int deductedQuantity,
-                               BigDecimal unitPrice, BigDecimal amount, int stockBefore, int stockAfter, int overQuantity) {}
+                               BigDecimal unitPrice, BigDecimal amount, int stockBefore, int stockAfter) {}
 
     /** Doanh số trong ngày gộp theo mặt hàng. */
     public record SalesItemDto(RefDto item, String unit, int quantity, int invoiceCount, BigDecimal amount,
-                               int stockBefore, int stockAfter, int overQuantity) {}
+                               int stockBefore, int stockAfter) {}
 
     public record SalesDto(String id, String code, RefDto branch, LocalDate salesDate, int invoiceCount, int totalQuantity,
-                           BigDecimal totalAmount, int overQuantity, String status, int lineCount, String cancelReason,
+                           BigDecimal totalAmount, String status, int lineCount, String cancelReason,
                            UserRef importedBy, UserRef cancelledBy, LocalDateTime importedAt, FileDto originalFile,
                            List<SalesItemDto> items, List<SalesLineDto> lines, List<AuditDto> history) {}
 
     /** Xem trước doanh số gộp theo mặt hàng. */
     public record SalesPreviewRow(int rowNumber, String posCode, String fileName, String itemId, String itemCode,
                                   String itemName, String unit, int quantity, int invoiceCount, BigDecimal amount,
-                                  int currentStock, int stockAfter, int overQuantity, boolean lowStockAfter) {}
+                                  int currentStock, int stockAfter, boolean insufficient, boolean lowStockAfter) {}
 
     public record SalesPreview(LocalDate salesDate, String fileName, RefDto branch, List<SalesPreviewRow> rows, List<String> errors,
                                int invoiceCount, int lineCount, int totalQuantity, BigDecimal totalAmount,
-                               int overItems, int lowStockItems, boolean canImport) {}
+                               int lowStockItems, boolean canImport) {}
 
     public record SalesLineUpdate(@NotBlank String lineId,
                                   @NotNull(message = "Vui lòng nhập số lượng") @PositiveOrZero(message = "Số lượng không được âm") Integer quantity) {}

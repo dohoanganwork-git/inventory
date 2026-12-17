@@ -1,5 +1,5 @@
-import { Alert, Button, Card, Col, Descriptions, Input, InputNumber, Row, Skeleton, Space, Table, Tabs, Tag } from 'antd';
-import { EditOutlined, StopOutlined, SaveOutlined, WarningOutlined, SearchOutlined } from '@ant-design/icons';
+import { Alert, Button, Card, Col, Descriptions, Input, InputNumber, Row, Skeleton, Space, Table, Tabs } from 'antd';
+import { EditOutlined, StopOutlined, SaveOutlined, SearchOutlined } from '@ant-design/icons';
 import { useState } from 'react';
 import { useParams } from 'react-router-dom';
 import PageHeader from '../components/PageHeader';
@@ -59,8 +59,6 @@ export default function SalesDetailPage() {
           <Button danger icon={<StopOutlined />} onClick={cancel}>Hủy phiếu</Button>
         </>)} />
       {!active && <Alert type="warning" showIcon style={{ marginBottom: 16 }} message={`Phiếu đã bị hủy bởi ${s.cancelledBy?.fullName ?? '—'}`} description={`Lý do: ${s.cancelReason ?? '—'}`} />}
-      {active && s.overQuantity > 0 && <Alert type="error" showIcon icon={<WarningOutlined />} style={{ marginBottom: 16 }}
-        message={`Có ${s.overQuantity} sản phẩm bán vượt tồn kho`} description="Tồn kho của các mặt hàng này đã được đặt về 0. Quản lý nên kiểm tra lại số liệu nhập hàng hoặc kiểm kê." />}
       <Row gutter={[16, 16]}>
         <Col xs={24} xl={17}>
           <Card className="section-card" title="Chi tiết bán hàng">
@@ -69,8 +67,7 @@ export default function SalesDetailPage() {
                 key: 'items', label: `Theo mặt hàng (${s.items?.length ?? 0})`, disabled: editing,
                 children: (
                   <Table<SalesItem> size="small" rowKey={(r) => r.item.id} dataSource={s.items ?? []} pagination={false} scroll={{ x: 820 }}
-                    rowClassName={(l) => (l.overQuantity > 0 ? 'row-danger' : '')}
-                    columns={[
+                                        columns={[
                       { title: 'Mã hàng', dataIndex: ['item', 'code'], width: 120 },
                       { title: 'Mặt hàng', dataIndex: ['item', 'name'] },
                       { title: 'Số HĐ có món', dataIndex: 'invoiceCount', align: 'right', width: 110,
@@ -78,7 +75,6 @@ export default function SalesDetailPage() {
                       { title: 'SL bán', dataIndex: 'quantity', align: 'right', width: 90, render: (v) => <b>{v}</b> },
                       ...(canSeeValues ? [{ title: 'Thành tiền', dataIndex: 'amount', align: 'right' as const, width: 130, render: fmtMoney }] : []),
                       { title: 'Tồn trước → sau', width: 140, align: 'right', render: (_, l) => `${l.stockBefore} → ${l.stockAfter}` },
-                      { title: 'Vượt tồn', dataIndex: 'overQuantity', width: 100, render: (v: number) => (v > 0 ? <Tag color="error">{v}</Tag> : '—') },
                     ]} />
                 ),
               },
@@ -90,8 +86,7 @@ export default function SalesDetailPage() {
                       style={{ maxWidth: 300, marginBottom: 12 }} />
                     <Table<SalesLine> size="small" rowKey="id" dataSource={lines} scroll={{ x: 820 }}
                       pagination={{ pageSize: 50, hideOnSinglePage: true, showSizeChanger: false }}
-                      rowClassName={(l) => (l.overQuantity > 0 ? 'row-danger' : '')}
-                      columns={[
+                                            columns={[
                         { title: 'Mã hóa đơn', dataIndex: 'invoiceCode', width: 170, render: (v) => <b>{v}</b>, defaultSortOrder: 'ascend',
                           sorter: (a, b) => a.invoiceCode.localeCompare(b.invoiceCode) },
                         { title: 'Mặt hàng', render: (_, l) => <>{l.item.name}<div className="muted small">{l.item.code}</div></> },
@@ -103,7 +98,6 @@ export default function SalesDetailPage() {
                           { title: 'Đơn giá', dataIndex: 'unitPrice', align: 'right' as const, width: 110, render: fmtMoney },
                           { title: 'Thành tiền', dataIndex: 'amount', align: 'right' as const, width: 120, render: fmtMoney },
                         ] : []),
-                        { title: 'Vượt tồn', dataIndex: 'overQuantity', width: 90, render: (v: number) => (v > 0 ? <Tag color="error">{v}</Tag> : '—') },
                       ]} />
                   </>
                 ),

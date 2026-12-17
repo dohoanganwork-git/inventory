@@ -9,7 +9,7 @@ import { useFetch } from '../utils/useFetch';
 import { api, showError } from '../api/client';
 import type { Alerts, Item, Supplier } from '../api/types';
 import { ui } from '../utils/globals';
-import { fmtDate, normalize } from '../utils/format';
+import { normalize } from '../utils/format';
 import { useAuth } from '../auth/AuthContext';
 
 export default function AlertsPage() {
@@ -80,20 +80,6 @@ export default function AlertsPage() {
           ]} />
       ),
     },
-    {
-      key: 'oversold', label: `Bán vượt tồn 30 ngày (${data?.overSold.length ?? 0})`, children: (
-        <Table rowKey={(r) => r.salesId + r.item.id} loading={loading} dataSource={data?.overSold ?? []} scroll={{ x: 760 }} pagination={false}
-          locale={{ emptyText: 'Không có trường hợp bán vượt tồn' }}
-          columns={[
-            { title: 'Ngày bán', dataIndex: 'salesDate', width: 110, render: fmtDate },
-            { title: 'Phiếu xuất', dataIndex: 'salesCode', width: 140, render: (v, r) => <a onClick={() => nav(`/phieu-xuat/${r.salesId}`)}>{v}</a> },
-            { title: 'Mặt hàng', dataIndex: ['item', 'name'] },
-            { title: 'SL bán (POS)', dataIndex: 'quantity', align: 'right', width: 120 },
-            { title: 'Tồn trước khi trừ', dataIndex: 'stockBefore', align: 'right', width: 140 },
-            { title: 'Vượt tồn', dataIndex: 'overQuantity', width: 110, render: (v) => <Tag color="error">{v}</Tag> },
-          ]} />
-      ),
-    },
   ];
   if (isManager) {
     tabs.push({
@@ -117,12 +103,11 @@ export default function AlertsPage() {
 
   return (
     <>
-      <PageHeader title="Cảnh báo tồn kho" subtitle="Mặt hàng tồn đến/dưới mốc cảnh báo, tồn vượt mức quy định và các trường hợp bán vượt tồn. Nhân viên dùng để đặt thêm hàng; Quản lý dùng để kiểm tra tồn kho." />
+      <PageHeader title="Cảnh báo tồn kho" subtitle="Mặt hàng tồn đến/dưới mốc cảnh báo và tồn vượt mức quy định. Nhân viên dùng để đặt thêm hàng; Quản lý dùng để kiểm tra tồn kho." />
       <Row gutter={[16, 16]} style={{ marginBottom: 16 }}>
-        <Col xs={12} md={6}><StatCard title="Sắp hết" value={(data?.lowStock.length ?? 0) - (data?.outOfStock ?? 0)} tone="warning" onClick={() => setParams({ tab: 'low' })} /></Col>
-        <Col xs={12} md={6}><StatCard title="Đã hết hàng" value={data?.outOfStock ?? 0} tone={data?.outOfStock ? 'danger' : 'success'} onClick={() => setParams({ tab: 'low' })} /></Col>
-        <Col xs={12} md={6}><StatCard title="Tồn vượt mức" value={data?.overStock.length ?? 0} tone="info" onClick={() => setParams({ tab: 'over' })} /></Col>
-        <Col xs={12} md={6}><StatCard title="Bán vượt tồn (30 ngày)" value={data?.overSold.length ?? 0} tone={data?.overSold.length ? 'danger' : 'success'} onClick={() => setParams({ tab: 'oversold' })} /></Col>
+        <Col xs={12} md={8}><StatCard title="Sắp hết" value={(data?.lowStock.length ?? 0) - (data?.outOfStock ?? 0)} tone="warning" onClick={() => setParams({ tab: 'low' })} /></Col>
+        <Col xs={12} md={8}><StatCard title="Đã hết hàng" value={data?.outOfStock ?? 0} tone={data?.outOfStock ? 'danger' : 'success'} onClick={() => setParams({ tab: 'low' })} /></Col>
+        <Col xs={24} md={8}><StatCard title="Tồn vượt mức" value={data?.overStock.length ?? 0} tone="info" onClick={() => setParams({ tab: 'over' })} /></Col>
       </Row>
       <Card className="section-card">
         <Tabs activeKey={tab} onChange={(k) => setParams({ tab: k })} items={tabs} />

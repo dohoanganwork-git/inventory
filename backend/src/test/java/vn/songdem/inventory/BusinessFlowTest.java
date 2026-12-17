@@ -141,17 +141,25 @@ class BusinessFlowTest {
     }
 
     @Test
-    void posImportDeductsStockClampsAtZeroAndRejectsSameDate() {
+    void posImportDeductsStockRejectsOverStockAndSameDate() {
         receive("HD1-" + suffix, 10, 3);
         LocalDate d = LocalDate.now().minusDays(1);
-        // 2 hóa đơn: HD1 mua 3A + 2B, HD2 mua 1A + 3B (dòng A của HD1 tách 2 dòng → gộp)
-        String file = pos(d, "HD1:A:2", "HD1:A:1", "HD1:B:2", "HD2:A:1", "HD2:B:3");
+        // B chỉ còn 3 mà file bán 5 → không cho nhập, tồn kho không đổi
+        String tooMuch = pos(d, "HD1:A:2", "HD1:B:2", "HD2:B:3");
+        assertThatThrownBy(() -> salesService.importSales(csv("pos.csv", tooMuch), manager))
+                .isInstanceOf(ApiException.class).hasMessageContaining("lớn hơn tồn kho");
+        assertThat(stock(itemB)).isEqualTo(3);
+        // 2 hóa đơn: HD1 mua 3A + 2B, HD2 mua 1A + 1B (dòng A của HD1 tách 2 dòng → gộp)
+        String file = pos(d, "HD1:A:2", "HD1:A:1", "HD1:B:2", "HD2:A:1", "HD2:B:1");
         SalesDto s = salesService.importSales(csv("pos.csv", file), manager);
         assertThat(s.salesDate()).isEqualTo(d);
         assertThat(s.invoiceCount()).isEqualTo(2);
         assertThat(stock(itemA)).isEqualTo(6);
         assertThat(stock(itemB)).isEqualTo(0);
-        assertThat(s.overQuantity()).isEqualTo(2);
+        // Sửa phiếu tăng số lượng quá tồn còn lại → từ chối
+        String lineB = salesService.get(s.id(), null).lines().stream().filter(l -> l.item().id().equals(itemB) && l.invoiceCode().equals("HD2")).findFirst().orElseThrow().id();
+        assertThatThrownBy(() -> salesService.update(s.id(), new SalesUpdateRequest(List.of(new SalesLineUpdate(lineB, 5)), "Sửa số lượng"), manager))
+                .isInstanceOf(ApiException.class).hasMessageContaining("lớn hơn tồn kho");
         // Cơ sở 2 không bị trừ tồn
         assertThat(stock(itemA, cs2)).isEqualTo(0);
         assertThatThrownBy(() -> salesService.importSales(csv("pos.csv", file), manager))

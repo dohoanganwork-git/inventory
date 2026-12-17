@@ -13,9 +13,6 @@ public interface SalesExportLineRepository extends JpaRepository<SalesExportLine
            "where s.status = 'ACTIVE' and s.salesDate between :from and :to and (:branchId is null or b.id = :branchId)")
     List<SalesExportLine> findActiveInPeriod(LocalDate from, LocalDate to, String branchId);
 
-    @Query("select l from SalesExportLine l join fetch l.salesExport s join fetch s.branch b join fetch l.item " +
-           "where s.status = 'ACTIVE' and l.overQuantity > 0 and s.salesDate >= :from and (:branchId is null or b.id = :branchId) order by s.salesDate desc")
-    List<SalesExportLine> findOverSoldSince(LocalDate from, String branchId);
 
     /** Mã hóa đơn đã được nhập trước đó tại cơ sở (chặn trùng hóa đơn POS). */
     @Query("select distinct l.invoiceCode from SalesExportLine l where l.salesExport.status = 'ACTIVE' " +
