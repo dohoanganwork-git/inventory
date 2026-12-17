@@ -74,6 +74,7 @@ public class MiscController {
 
     // ----- Báo cáo -----
     @GetMapping("/reports")
+    @PreAuthorize("hasAnyRole('MANAGER','ACCOUNTANT')") // Nhân viên không xem báo cáo
     public List<Map<String, String>> reportTypes() {
         boolean values = currentUser.canSeeValues();
         List<Map<String, String>> out = new ArrayList<>();
@@ -84,6 +85,7 @@ public class MiscController {
     }
 
     @GetMapping("/reports/{type}")
+    @PreAuthorize("hasAnyRole('MANAGER','ACCOUNTANT')") // Nhân viên không xem báo cáo
     public ReportTable report(@PathVariable String type,
                               @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
                               @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
@@ -96,6 +98,7 @@ public class MiscController {
     }
 
     @GetMapping("/reports/{type}/export")
+    @PreAuthorize("hasAnyRole('MANAGER','ACCOUNTANT')") // Nhân viên không xem báo cáo
     public ResponseEntity<byte[]> export(@PathVariable String type, @RequestParam(defaultValue = "xlsx") String format,
                                          @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
                                          @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,

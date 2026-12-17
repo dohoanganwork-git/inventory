@@ -54,7 +54,7 @@ export default function InventoryPage() {
   return (
     <>
       <PageHeader title={`Tồn kho · ${bf.label}`} subtitle="Số lượng tồn của từng mặt hàng theo thời gian thực (cập nhật sau mỗi phiếu nhập, doanh số POS và điều chỉnh kiểm kê)"
-        extra={<>
+        extra={canSeeValues && <>
           <Button icon={<FileExcelOutlined />} onClick={() => download('/reports/ton-kho/export', { format: 'xlsx', branchId: bf.param })}>Xuất Excel</Button>
           <Button icon={<FilePdfOutlined />} onClick={() => download('/reports/ton-kho/export', { format: 'pdf', branchId: bf.param })}>Xuất PDF</Button>
         </>} />

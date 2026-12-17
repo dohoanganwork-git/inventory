@@ -71,7 +71,7 @@ export default function App() {
         <Route path="kiem-ke" element={<StocktakesPage />} />
         <Route path="kiem-ke/:id" element={<StocktakeDetailPage />} />
         <Route path="canh-bao" element={<Guard roles={['MANAGER', 'STAFF']}><AlertsPage /></Guard>} />
-        <Route path="bao-cao" element={<ReportsPage />} />
+        <Route path="bao-cao" element={<Guard roles={['MANAGER', 'ACCOUNTANT']}><ReportsPage /></Guard>} />
         <Route path="so-sanh-co-so" element={<Guard roles={['ACCOUNTANT']}><ComparePage /></Guard>} />
         <Route path="*" element={<Result status="404" title="Không tìm thấy trang"
           extra={<Button type="primary" onClick={() => nav('/')}>Về trang tổng quan</Button>} />} />

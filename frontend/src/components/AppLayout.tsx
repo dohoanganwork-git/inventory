@@ -38,7 +38,7 @@ const NAV: NavGroup[] = [
     { key: '/doi-soat-cong-no', label: 'Đối soát công nợ', icon: <ReconciliationOutlined />, roles: ['MANAGER', 'ACCOUNTANT'] },
   ] },
   { group: 'Báo cáo', items: [
-    { key: '/bao-cao', label: 'Báo cáo thống kê', icon: <BarChartOutlined /> },
+    { key: '/bao-cao', label: 'Báo cáo thống kê', icon: <BarChartOutlined />, roles: ['MANAGER', 'ACCOUNTANT'] },
     { key: '/so-sanh-co-so', label: 'So sánh 2 cơ sở', icon: <SwapOutlined />, roles: ['ACCOUNTANT'] },
   ] },
   { group: 'Hệ thống', items: [{ key: '/nguoi-dung', label: 'Tài khoản người dùng', icon: <TeamOutlined />, roles: ['MANAGER'] }] },

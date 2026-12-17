@@ -108,7 +108,7 @@ export default function DashboardPage() {
       <Row gutter={[16, 16]} style={{ marginTop: 16 }}>
         <Col xs={24} xl={16}>
           <Card className="section-card" title="Số lượng sản phẩm bán ra – 14 ngày gần nhất"
-            extra={<Button type="link" onClick={() => nav('/bao-cao?loai=tieu-thu')}>Báo cáo tiêu thụ <RightOutlined /></Button>}>
+            extra={canSeeValues && <Button type="link" onClick={() => nav('/bao-cao?loai=tieu-thu')}>Báo cáo tiêu thụ <RightOutlined /></Button>}>
             <ColumnChart data={salesData} xKey="label" yKey="quantity" valueLabel="Số lượng bán" />
           </Card>
         </Col>
