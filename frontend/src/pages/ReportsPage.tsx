@@ -11,6 +11,7 @@ import type { ReportColumn, ReportTable } from '../api/types';
 import { fmtDate, fmtMoney, fmtMoneyShort, fmtNumber, toIso } from '../utils/format';
 import { useAuth } from '../auth/AuthContext';
 import { useBranchFilter } from '../utils/useBranchFilter';
+import ItemFilterBar, { EMPTY_ITEM_FILTER, itemFilterParams, type ItemFilterValue } from '../components/ItemFilterBar';
 
 const PRESETS: { label: string; value: [Dayjs, Dayjs] }[] = [
   { label: 'Tháng này', value: [dayjs().startOf('month'), dayjs()] },
@@ -46,7 +47,14 @@ export default function ReportsPage() {
   const type = params.get('loai') ?? 'ton-kho';
   const [range, setRange] = useState<[Dayjs, Dayjs]>([dayjs().subtract(29, 'day'), dayjs()]);
   const usesRange = type !== 'ton-kho';
-  const query = { ...(usesRange ? { from: toIso(range[0]), to: toIso(range[1]) } : {}), branchId: bf.param };
+  // Lọc theo loại hàng, nhà cung cấp, mặt hàng: 3 báo cáo hàng hóa; công nợ chỉ lọc nhà cung cấp; kiểm kê không lọc
+  const [itemFilter, setItemFilter] = useState<ItemFilterValue>(EMPTY_ITEM_FILTER);
+  const goodsReport = ['ton-kho', 'nhap-xuat-ton', 'tieu-thu'].includes(type);
+  const filterable = goodsReport || type === 'cong-no';
+  const filterParams = goodsReport ? itemFilterParams(itemFilter)
+    : type === 'cong-no' ? itemFilterParams(itemFilter, { items: false, category: false }) : {};
+  const filtered = Object.values(filterParams).some(Boolean);
+  const query = { ...(usesRange ? { from: toIso(range[0]), to: toIso(range[1]) } : {}), branchId: bf.param, ...filterParams };
   const { data: report, loading, reload } = useFetch<ReportTable>(`/reports/${type}`, query);
 
   const columns = useMemo(() => (report?.columns ?? []).map((c) => ({
@@ -113,11 +121,17 @@ export default function ReportsPage() {
             <Button icon={<FileExcelOutlined />} onClick={() => download(`/reports/${type}/export`, { ...query, format: 'xlsx' })}>Xuất Excel</Button>
             <Button icon={<FilePdfOutlined />} onClick={() => download(`/reports/${type}/export`, { ...query, format: 'pdf' })}>Xuất PDF</Button>
           </div>
+          {filterable && (
+            <div className="filter-bar" style={{ marginBottom: 0 }}>
+              <span className="muted small">{goodsReport ? 'Lọc mặt hàng:' : 'Lọc nhà cung cấp:'}</span>
+              <ItemFilterBar value={itemFilter} onChange={setItemFilter} showCategory={goodsReport} showItems={goodsReport} />
+            </div>
+          )}
         </Space>
       </Card>
       {report && report.key === type && charts()}
       <Card className="section-card" title={report?.title} extra={<span className="muted small">{report?.subtitle}</span>}>
-        {report && report.rows.length === 0 && !loading ? <Empty description="Không có dữ liệu trong khoảng thời gian đã chọn" /> : (
+        {report && report.rows.length === 0 && !loading ? <Empty description={filtered ? 'Không có dữ liệu phù hợp với bộ lọc đã chọn' : 'Không có dữ liệu trong khoảng thời gian đã chọn'} /> : (
           <Table rowKey="_key" loading={loading} dataSource={report?.key === type ? report.rows.map((r, i) => ({ ...r, _key: i })) : []} columns={columns}
             scroll={{ x: columns.reduce((w, c) => w + (c.width ?? 120), 0) }} pagination={{ pageSize: 50, hideOnSinglePage: true }} size="small"
             summary={() => report && report.totals && Object.keys(report.totals).length > 0 ? (

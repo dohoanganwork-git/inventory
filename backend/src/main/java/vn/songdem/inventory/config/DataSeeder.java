@@ -31,6 +31,8 @@ import java.io.InputStream;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
 import java.util.*;
 
 /**
@@ -46,6 +48,9 @@ public class DataSeeder implements CommandLineRunner {
     private final BranchRepository branchRepository;
     private final ItemStockRepository stockRepository;
     private final NotificationRepository notificationRepository;
+    private final ItemRepository itemRepository;
+    private final SupplierRepository supplierRepository;
+    private final SalesExportRepository salesRepository;
     private final PasswordEncoder passwordEncoder;
     private final CatalogService catalogService;
     private final ReceiptService receiptService;
@@ -54,6 +59,18 @@ public class DataSeeder implements CommandLineRunner {
     private final StocktakeService stocktakeService;
     private final DebtReconciliationService reconService;
 
+    /** Bổ sung dữ liệu mẫu vào CSDL đã có đến ngày này (doanh số POS, nhập hàng, thanh toán, kiểm kê). */
+    @Value("${app.seed.extend-to:}")
+    private String extendTo;
+
+    /** Chỉ dùng khi kiểm thử: coi ngày này là "hôm nay" khi tạo dữ liệu mẫu ban đầu. */
+    @Value("${app.seed.base-date:}")
+    private String baseDate;
+
+    private LocalDate today() {
+        return baseDate == null || baseDate.isBlank() ? LocalDate.now() : LocalDate.parse(baseDate.trim());
+    }
+
     @Value("${app.seed.enabled:true}")
     private boolean enabled;
 
@@ -61,6 +78,28 @@ public class DataSeeder implements CommandLineRunner {
 
     private record ItemSeed(String code, String pos, String name, String unit, String cat, String sup,
                             int min, Integer max, int cost, int price, double rate) {}
+
+    /** Danh mục mặt hàng mẫu: mã, mã POS, tên, ĐVT, loại, NCC, mốc, tối đa, giá vốn, giá bán, số bán bình quân/ngày. */
+    private static final ItemSeed[] ITEMS = {
+                new ItemSeed("TT-PALE", "SKU1001", "Bia Tê Tê Craft Beer Pale Ale 330ml", "Chai", "BIA", "TETE", 24, 150, 45000, 95000, 7),
+                new ItemSeed("TT-IPA", "SKU1002", "Bia Tê Tê Craft Beer IPA 330ml", "Chai", "BIA", "TETE", 24, 150, 48000, 105000, 6),
+                new ItemSeed("THOM-WIT", "SKU1003", "Bia thủ công Thơm Brewing Witbier 330ml", "Chai", "BIA", "THOM", 24, 150, 42000, 95000, 5),
+                new ItemSeed("THOM-LAG", "SKU1004", "Bia thủ công Thơm Brewing Lager 330ml", "Chai", "BIA", "THOM", 24, 150, 40000, 90000, 4),
+                new ItemSeed("HNC-TAO", "SKU1005", "Hanoi Cider vị Táo lon 330ml", "Lon", "DOLON", "HNCIDER", 24, 120, 32000, 75000, 5),
+                new ItemSeed("HNC-DAO", "SKU1006", "Hanoi Cider vị Đào lon 330ml", "Lon", "DOLON", "HNCIDER", 24, 120, 32000, 75000, 4),
+                new ItemSeed("BW-DO", "SKU2001", "Rượu vang đỏ Bewine chai 330ml", "Chai", "RUOU", "BEWINE", 12, 80, 65000, 150000, 3),
+                new ItemSeed("BW-TRANG", "SKU2002", "Rượu vang trắng Bewine chai 330ml", "Chai", "RUOU", "BEWINE", 12, 80, 65000, 150000, 2),
+                new ItemSeed("RIESLING", "SKU2003", "Rượu vang trắng Riesling 750ml", "Chai", "RUOU", "VANGNK", 6, 30, 320000, 850000, 0.9),
+                new ItemSeed("VISTANA", "SKU2004", "Rượu vang đỏ Vistana 750ml", "Chai", "RUOU", "VANGNK", 6, 30, 280000, 750000, 0.8),
+                new ItemSeed("JBC-GUNG", "SKU3001", "Trà Junbuncha vị Gừng 330ml", "Chai", "DOCHAI", "JUNBUN", 24, 120, 28000, 65000, 4),
+                new ItemSeed("JBC-CHANHLEO", "SKU3002", "Trà Junbuncha vị Chanh leo 330ml", "Chai", "DOCHAI", "JUNBUN", 24, 120, 28000, 65000, 3),
+                new ItemSeed("BDB-GINGER", "SKU3003", "Nước có ga Bundaberg Ginger Beer 375ml", "Chai", "DOCHAI", "BUNDA", 24, 120, 30000, 70000, 4),
+                new ItemSeed("BDB-PINK", "SKU3004", "Nước có ga Bundaberg Pink Grapefruit 375ml", "Chai", "DOCHAI", "BUNDA", 24, 120, 30000, 70000, 3),
+                new ItemSeed("CD-MUSE", "SKU4001", "Đĩa CD The Muse Poetry Jazz", "Đĩa", "MERCH", "LWMERCH", 5, 40, 120000, 250000, 0.6),
+                new ItemSeed("CD-STEREO", "SKU4002", "Đĩa CD Stereoscopic", "Đĩa", "MERCH", "LWMERCH", 5, 40, 120000, 250000, 0.4),
+                new ItemSeed("CD-CELLO", "SKU4003", "Đĩa CD The Six Cello Suites", "Đĩa", "MERCH", "LWMERCH", 5, 40, 130000, 280000, 0.3),
+                new ItemSeed("USB-NANGTHO", "SKU4004", "USB Album Nàng Thơ", "Cái", "MERCH", "LWMERCH", 5, 30, 150000, 300000, 0.5),
+                new ItemSeed("TOTE-LW", "SKU4005", "Túi Tote kỉ niệm LongWaits", "Cái", "MERCH", "LWMERCH", 10, 60, 60000, 150000, 1.2)};
 
     private final Map<String, String> categoryIds = new HashMap<>();
     private final Map<String, String> supplierIds = new HashMap<>();
@@ -74,7 +113,12 @@ public class DataSeeder implements CommandLineRunner {
 
     @Override
     public void run(String... args) {
-        if (!enabled || userRepository.count() > 0) return;
+        if (!enabled) return;
+        if (userRepository.count() == 0) seed();
+        extendIfNeeded();
+    }
+
+    private void seed() {
         log.info("Đang tạo dữ liệu mẫu...");
         Branch cs1 = branch("CS1", "Cơ sở 1", "Số 5 phố Nguyễn Quang Bích, phường Hoàn Kiếm, Hà Nội");
         Branch cs2 = branch("CS2", "Cơ sở 2", "Cơ sở giả định – cùng mô hình kinh doanh với Cơ sở 1");
@@ -88,9 +132,109 @@ public class DataSeeder implements CommandLineRunner {
         categories(manager);
         suppliers(manager);
         items(manager, cs2);
-        // Cơ sở 2: khách chuộng rượu vang và kombucha hơn, bán ít bia thủ công và đĩa nhạc hơn Cơ sở 1.
+        timeline(site1(cs1, manager, staff), site2(cs2, manager2, staff2), accountant);
+        log.info("Đã tạo dữ liệu mẫu 2 cơ sở. Tài khoản demo: quanly, nhanvien (Cơ sở 1) / quanly2, nhanvien2 (Cơ sở 2) / ketoan – mật khẩu: {}",
+                DEMO_PASSWORD);
+    }
+
+    /**
+     * Bổ sung dữ liệu cho CSDL đã có (không xóa gì): từ ngày sau ngày doanh số POS mới nhất của mỗi cơ sở đến
+     * {@code app.seed.extend-to} – nhập hàng khi chạm mốc, doanh số POS theo hóa đơn, thanh toán và một đợt kiểm kê.
+     * Chạy một lần: khi doanh số đã đủ đến ngày đó thì không làm gì.
+     */
+    private void extendIfNeeded() {
+        if (extendTo == null || extendTo.isBlank()) return;
+        LocalDate until = LocalDate.parse(extendTo.trim());
+        if (until.isAfter(LocalDate.now())) until = LocalDate.now();
+        Optional<Branch> b1 = branchRepository.findByCodeIgnoreCase("CS1"), b2 = branchRepository.findByCodeIgnoreCase("CS2");
+        if (b1.isEmpty() || b2.isEmpty()) return;
+        LocalDate last1 = salesRepository.findLatestSalesDate(b1.get().getId()).orElse(null);
+        LocalDate last2 = salesRepository.findLatestSalesDate(b2.get().getId()).orElse(null);
+        if (last1 == null || last2 == null) return; // chưa có dữ liệu mẫu ban đầu
+        if (!last1.isBefore(until) && !last2.isBefore(until)) return;
+
+        // Nạp lại danh mục mẫu từ CSDL (bỏ qua mặt hàng đã bị xóa khỏi danh mục hoặc ngừng sử dụng)
+        for (ItemSeed sd : ITEMS) {
+            itemRepository.findByCodeIgnoreCase(sd.code()).filter(Item::isActive).ifPresent(i -> {
+                itemIds.put(sd.code(), i.getId());
+                seeds.put(sd.code(), sd);
+            });
+            supplierRepository.findByCodeIgnoreCase(sd.sup()).ifPresent(x -> supplierIds.put(sd.sup(), x.getId()));
+        }
+        if (seeds.isEmpty()) return;
+        User accountant = actor("ketoan", Role.ACCOUNTANT, null);
+        Site s1 = site1(b1.get(), actor("quanly", Role.MANAGER, b1.get()), actor("nhanvien", Role.STAFF, b1.get()));
+        Site s2 = site2(b2.get(), actor("quanly2", Role.MANAGER, b2.get()), actor("nhanvien2", Role.STAFF, b2.get()));
+        if (accountant == null || s1.manager() == null || s1.staff() == null || s2.manager() == null || s2.staff() == null) {
+            log.warn("Không bổ sung dữ liệu mẫu: thiếu tài khoản Quản lý/Nhân viên/Kế toán đang hoạt động.");
+            return;
+        }
+        log.info("Đang bổ sung dữ liệu mẫu đến ngày {}...", fmt(until));
+        LocalDateTime startedAt = LocalDateTime.now();
+        DateTimeFormatter ymd = DateTimeFormatter.ofPattern("yyMMdd");
+        Set<String> latePayers = Set.of("VANGNK", "HNCIDER");
+        List<ReceiptDto> newReceipts = new ArrayList<>();
+        LocalDate stocktakeDay = until.minusDays(6);
+        LocalDate first = (last1.isBefore(last2) ? last1 : last2).plusDays(1);
+        for (LocalDate d = first; !d.isAfter(until); d = d.plusDays(1)) {
+            final LocalDate day = d;
+            for (Site site : List.of(s1, s2)) {
+                LocalDate last = site == s1 ? last1 : last2;
+                if (!day.isAfter(last)) continue;
+                String tag = "-BS" + day.format(ymd) + site.branch().getCode().substring(site.branch().getCode().length() - 1);
+                restock(site, day, newReceipts, sup -> sup.substring(0, 2) + tag);
+                if (day.equals(stocktakeDay)) extensionStocktake(site, day);
+                sales(site, day, site == s1 && day.equals(until.minusDays(2)) && seeds.containsKey("RIESLING") ? "RIESLING" : null);
+            }
+            for (ReceiptDto r : newReceipts) {
+                if (r.receiptDate().equals(day.minusDays(14)) && !latePayers.contains(r.supplier().code())) {
+                    pay(accountant, r, r.totalAmount(), day);
+                }
+            }
+        }
+        // Thông báo phát sinh trong lúc bổ sung coi như đã đọc
+        var created = notificationRepository.findAll().stream()
+                .filter(n -> n.getCreatedAt() != null && !n.getCreatedAt().isBefore(startedAt)).toList();
+        created.forEach(n -> n.setRead(true));
+        notificationRepository.saveAll(created);
+        log.info("Đã bổ sung dữ liệu mẫu đến ngày {} ({} phiếu nhập mới).", fmt(until), newReceipts.size());
+    }
+
+    /** Kiểm kê định kỳ khi bổ sung dữ liệu: chênh lệch nhỏ, Quản lý đồng ý điều chỉnh. Bỏ qua nếu cơ sở đang có đợt mở. */
+    private void extensionStocktake(Site site, LocalDate d) {
+        try {
+            Map<String, Integer> diff = new HashMap<>();
+            if (seeds.containsKey("TT-PALE")) diff.put("TT-PALE", -1);
+            if (seeds.containsKey("JBC-GUNG")) diff.put("JBC-GUNG", 1);
+            StocktakeDto st = stocktakeService.create(d, countFile(site.branch(), diff), null, site.staff());
+            List<String> lines = new ArrayList<>();
+            stocktakeService.get(st.id(), null).lines().stream().filter(l -> l.needsDecision()).forEach(l -> lines.add(l.id()));
+            if (!lines.isEmpty()) {
+                stocktakeService.decide(st.id(), new DecisionRequest(lines, List.of(), "Đối chiếu sổ bán hàng, chênh lệch do ghi nhận nhầm"), site.manager());
+            }
+        } catch (RuntimeException e) {
+            log.info("Bỏ qua kiểm kê bổ sung tại {}: {}", site.branch().getName(), e.getMessage());
+        }
+    }
+
+    /** Tài khoản mẫu theo tên đăng nhập; nếu đã đổi thì lấy tài khoản cùng vai trò, cùng cơ sở đang hoạt động. */
+    private User actor(String username, Role role, Branch b) {
+        return userRepository.findByUsernameWithBranch(username)
+                .filter(u -> u.isActive() && u.getRole() == role && (b == null ? u.getBranch() == null : u.getBranch() != null && u.getBranch().getId().equals(b.getId())))
+                .or(() -> userRepository.findAllByOrderByCreatedAtAsc().stream()
+                        .filter(u -> u.isActive() && u.getRole() == role && (b == null || (u.getBranch() != null && u.getBranch().getId().equals(b.getId()))))
+                        .findFirst())
+                .orElse(null);
+    }
+
+    private static Site site1(Branch b, User manager, User staff) {
+        return new Site(b, manager, staff, "HD1", Map.of(), Set.of("RIESLING", "USB-NANGTHO", "BDB-PINK", "CD-CELLO"), 26, 44);
+    }
+
+    /** Cơ sở 2: khách chuộng rượu vang và kombucha hơn, bán ít bia thủ công và đĩa nhạc hơn Cơ sở 1. */
+    private static Site site2(Branch b, User manager, User staff) {
         Map<String, Double> f2 = new HashMap<>();
-        for (ItemSeed sd : seeds.values()) {
+        for (ItemSeed sd : ITEMS) {
             f2.put(sd.code(), switch (sd.cat()) {
                 case "RUOU" -> 1.7;
                 case "DOCHAI" -> sd.code().startsWith("JBC") ? 1.6 : 1.1;
@@ -99,11 +243,7 @@ public class DataSeeder implements CommandLineRunner {
                 default -> 0.9;
             });
         }
-        Site s1 = new Site(cs1, manager, staff, "HD1", Map.of(), Set.of("RIESLING", "USB-NANGTHO", "BDB-PINK", "CD-CELLO"), 26, 44);
-        Site s2 = new Site(cs2, manager2, staff2, "HD2", f2, Set.of("CD-MUSE", "HNC-DAO"), 20, 34);
-        timeline(s1, s2, accountant);
-        log.info("Đã tạo dữ liệu mẫu 2 cơ sở. Tài khoản demo: quanly, nhanvien (Cơ sở 1) / quanly2, nhanvien2 (Cơ sở 2) / ketoan – mật khẩu: {}",
-                DEMO_PASSWORD);
+        return new Site(b, manager, staff, "HD2", f2, Set.of("CD-MUSE", "HNC-DAO"), 20, 34);
     }
 
     private Branch branch(String code, String name, String address) {
@@ -141,7 +281,7 @@ public class DataSeeder implements CommandLineRunner {
     }
 
     private void suppliers(User m) {
-        LocalDate t = LocalDate.now();
+        LocalDate t = today();
         Object[][] sups = {
                 {"BEWINE", "Nhà phân phối rượu vang Bewine", "Nguyễn Văn Khoa", "0901000101", "Chuyển khoản", "HĐ-2025/BW-01", t.minusMonths(10), t.plusMonths(14)},
                 {"TETE", "Tê Tê Craft Beer", "Hoàng Minh Tú", "0901000102", "Chuyển khoản", "HĐ-2025/TT-02", t.minusMonths(8), t.plusDays(20)},
@@ -166,27 +306,7 @@ public class DataSeeder implements CommandLineRunner {
     }
 
     private void items(User m, Branch cs2) {
-        ItemSeed[] list = {
-                new ItemSeed("TT-PALE", "SKU1001", "Bia Tê Tê Craft Beer Pale Ale 330ml", "Chai", "BIA", "TETE", 24, 150, 45000, 95000, 7),
-                new ItemSeed("TT-IPA", "SKU1002", "Bia Tê Tê Craft Beer IPA 330ml", "Chai", "BIA", "TETE", 24, 150, 48000, 105000, 6),
-                new ItemSeed("THOM-WIT", "SKU1003", "Bia thủ công Thơm Brewing Witbier 330ml", "Chai", "BIA", "THOM", 24, 150, 42000, 95000, 5),
-                new ItemSeed("THOM-LAG", "SKU1004", "Bia thủ công Thơm Brewing Lager 330ml", "Chai", "BIA", "THOM", 24, 150, 40000, 90000, 4),
-                new ItemSeed("HNC-TAO", "SKU1005", "Hanoi Cider vị Táo lon 330ml", "Lon", "DOLON", "HNCIDER", 24, 120, 32000, 75000, 5),
-                new ItemSeed("HNC-DAO", "SKU1006", "Hanoi Cider vị Đào lon 330ml", "Lon", "DOLON", "HNCIDER", 24, 120, 32000, 75000, 4),
-                new ItemSeed("BW-DO", "SKU2001", "Rượu vang đỏ Bewine chai 330ml", "Chai", "RUOU", "BEWINE", 12, 80, 65000, 150000, 3),
-                new ItemSeed("BW-TRANG", "SKU2002", "Rượu vang trắng Bewine chai 330ml", "Chai", "RUOU", "BEWINE", 12, 80, 65000, 150000, 2),
-                new ItemSeed("RIESLING", "SKU2003", "Rượu vang trắng Riesling 750ml", "Chai", "RUOU", "VANGNK", 6, 30, 320000, 850000, 0.9),
-                new ItemSeed("VISTANA", "SKU2004", "Rượu vang đỏ Vistana 750ml", "Chai", "RUOU", "VANGNK", 6, 30, 280000, 750000, 0.8),
-                new ItemSeed("JBC-GUNG", "SKU3001", "Trà Junbuncha vị Gừng 330ml", "Chai", "DOCHAI", "JUNBUN", 24, 120, 28000, 65000, 4),
-                new ItemSeed("JBC-CHANHLEO", "SKU3002", "Trà Junbuncha vị Chanh leo 330ml", "Chai", "DOCHAI", "JUNBUN", 24, 120, 28000, 65000, 3),
-                new ItemSeed("BDB-GINGER", "SKU3003", "Nước có ga Bundaberg Ginger Beer 375ml", "Chai", "DOCHAI", "BUNDA", 24, 120, 30000, 70000, 4),
-                new ItemSeed("BDB-PINK", "SKU3004", "Nước có ga Bundaberg Pink Grapefruit 375ml", "Chai", "DOCHAI", "BUNDA", 24, 120, 30000, 70000, 3),
-                new ItemSeed("CD-MUSE", "SKU4001", "Đĩa CD The Muse Poetry Jazz", "Đĩa", "MERCH", "LWMERCH", 5, 40, 120000, 250000, 0.6),
-                new ItemSeed("CD-STEREO", "SKU4002", "Đĩa CD Stereoscopic", "Đĩa", "MERCH", "LWMERCH", 5, 40, 120000, 250000, 0.4),
-                new ItemSeed("CD-CELLO", "SKU4003", "Đĩa CD The Six Cello Suites", "Đĩa", "MERCH", "LWMERCH", 5, 40, 130000, 280000, 0.3),
-                new ItemSeed("USB-NANGTHO", "SKU4004", "USB Album Nàng Thơ", "Cái", "MERCH", "LWMERCH", 5, 30, 150000, 300000, 0.5),
-                new ItemSeed("TOTE-LW", "SKU4005", "Túi Tote kỉ niệm LongWaits", "Cái", "MERCH", "LWMERCH", 10, 60, 60000, 150000, 1.2)};
-        for (ItemSeed s : list) {
+        for (ItemSeed s : ITEMS) {
             // Mốc cảnh báo riêng từng cơ sở: Cơ sở 2 nhỏ hơn với bia, cao hơn với rượu vang.
             int min2 = s.cat().equals("RUOU") ? s.min() + 4 : s.cat().equals("BIA") ? Math.max(12, s.min() - 6) : s.min();
             var req = new ItemRequest(s.code(), s.pos(), s.name(), s.unit(), categoryIds.get(s.cat()), supplierIds.get(s.sup()),
@@ -299,10 +419,10 @@ public class DataSeeder implements CommandLineRunner {
     }
 
     /** Nhân viên nhập bổ sung khi mặt hàng của cơ sở chạm mốc cảnh báo. */
-    private void restock(Site site, LocalDate d, List<ReceiptDto> autoReceipts, int[] invoiceSeq) {
+    private void restock(Site site, LocalDate d, List<ReceiptDto> autoReceipts, java.util.function.Function<String, String> invoiceNo) {
         Map<String, List<Object>> bySupplier = new LinkedHashMap<>();
         for (ItemSeed s : seeds.values()) {
-            if (site.neglected().contains(s.code())) continue;
+            if (site.neglected().contains(s.code()) || !itemIds.containsKey(s.code())) continue;
             ItemStock st = stockRepository.findByBranchIdAndItemId(site.branch().getId(), itemIds.get(s.code())).orElseThrow();
             double rate = s.rate() * site.rateFactor().getOrDefault(s.code(), 1.0);
             if (st.getCurrentStock() <= st.getMinStock() + (int) Math.ceil(rate * 2)) {
@@ -313,13 +433,13 @@ public class DataSeeder implements CommandLineRunner {
             }
         }
         for (var e : bySupplier.entrySet()) {
-            String inv = e.getKey().substring(0, 2) + "-HD" + (invoiceSeq[0]++);
+            String inv = invoiceNo.apply(e.getKey());
             autoReceipts.add(receipt(site.staff(), e.getKey(), inv, d, 21, e.getValue().toArray()));
         }
     }
 
     private void timeline(Site s1, Site s2, User accountant) {
-        LocalDate t = LocalDate.now();
+        LocalDate t = today();
         LocalDate start = t.minusDays(35);
         User staff = s1.staff(), staff2 = s2.staff();
         Branch cs1 = s1.branch(), cs2 = s2.branch();
@@ -350,8 +470,8 @@ public class DataSeeder implements CommandLineRunner {
         for (LocalDate d = start; d.isBefore(t); d = d.plusDays(1)) {
             long ago = java.time.temporal.ChronoUnit.DAYS.between(d, t);
             if (ago < 35 && ago > 1) {
-                restock(s1, d, autoReceipts, invoiceSeq);
-                restock(s2, d, autoReceipts, invoiceSeq);
+                restock(s1, d, autoReceipts, sup -> sup.substring(0, 2) + "-HD" + (invoiceSeq[0]++));
+                restock(s2, d, autoReceipts, sup -> sup.substring(0, 2) + "-HD" + (invoiceSeq[0]++));
             }
             for (ReceiptDto ar : autoReceipts) {
                 if (ar.receiptDate().equals(d.minusDays(14)) && !latePayers.contains(ar.supplier().code())) {

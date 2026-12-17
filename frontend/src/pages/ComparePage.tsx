@@ -8,10 +8,11 @@ import StatCard from '../components/StatCard';
 import { PairRankChart } from '../components/Charts';
 import { useFetch } from '../utils/useFetch';
 import { download } from '../api/client';
-import type { Category, ReportTable } from '../api/types';
+import type { ReportTable } from '../api/types';
 import { fmtNumber, toIso } from '../utils/format';
 import { useAuth } from '../auth/AuthContext';
 import { cell } from './ReportsPage';
+import ItemFilterBar, { itemFilterParams, type ItemFilterValue } from '../components/ItemFilterBar';
 
 type Row = Record<string, unknown>;
 interface Coverage {
@@ -35,7 +36,20 @@ export default function ComparePage() {
   const period = (params.get('ky') ?? 'WEEK') as 'WEEK' | 'MONTH';
   // Mặc định kỳ chứa ngày hôm qua (ngày gần nhất thường đã có doanh số POS)
   const anchor = params.get('ngay') ? dayjs(params.get('ngay')) : dayjs().subtract(1, 'day');
-  const categoryId = params.get('loaiHang') ?? undefined;
+  // Bộ lọc mặt hàng lưu trên địa chỉ trang: loại hàng, nhà cung cấp, danh sách mặt hàng (mh=a,b,c)
+  const itemFilter: ItemFilterValue = {
+    categoryId: params.get('loaiHang') ?? undefined,
+    supplierId: params.get('ncc') ?? undefined,
+    itemIds: (params.get('mh') ?? '').split(',').filter(Boolean),
+  };
+  const setItemFilter = (v: ItemFilterValue) => {
+    const next = new URLSearchParams(params);
+    const put = (k: string, x?: string) => (x ? next.set(k, x) : next.delete(k));
+    put('loaiHang', v.categoryId);
+    put('ncc', v.supplierId);
+    put('mh', v.itemIds.join(','));
+    setParams(next, { replace: true });
+  };
   const branchId = params.get('coSo') ?? '';
   const set = (k: string, v?: string) => {
     const next = new URLSearchParams(params);
@@ -44,12 +58,11 @@ export default function ComparePage() {
   };
 
   const query = {
-    period, date: toIso(anchor), categoryId,
+    period, date: toIso(anchor), ...itemFilterParams(itemFilter),
     // branchId luôn được truyền để không bị thay bằng cơ sở đang xem ở thanh trên
     branchId: type === 'ti-le-khach-mua' ? branchId : '',
   };
   const { data: report, loading } = useFetch<ReportTable>(`/compare/${type}`, query);
-  const { data: categories } = useFetch<Category[]>('/categories');
 
   const ex = (report?.extra ?? {}) as { branches?: Coverage[]; warnings?: string[]; rankings?: Record<string, RankRow[]>; noData?: boolean; period?: { label: string } };
   const cov = ex.branches ?? [];
@@ -118,12 +131,14 @@ export default function ComparePage() {
               ? `Tuần ${v.startOf('week').format('DD/MM')} – ${v.endOf('week').format('DD/MM/YYYY')}`
               : `Tháng ${v.format('MM/YYYY')}`)}
             onChange={(v) => v && set('ngay', toIso(v))} style={{ minWidth: 230 }} />
-          <Select allowClear placeholder="Tất cả loại hàng" value={categoryId} onChange={(v) => set('loaiHang', v)} style={{ minWidth: 190 }}
-            options={(categories ?? []).map((c) => ({ value: c.id, label: c.name }))} />
           {type === 'ti-le-khach-mua' && (
             <Select value={branchId} onChange={(v) => set('coSo', v || undefined)} style={{ minWidth: 160 }}
               options={[{ value: '', label: 'Cả hai cơ sở' }, ...branches.map((b) => ({ value: b.id, label: b.name }))]} />
           )}
+        </div>
+        <div className="filter-bar" style={{ marginBottom: 0, marginTop: 12 }}>
+          <span className="muted small">Lọc mặt hàng:</span>
+          <ItemFilterBar value={itemFilter} onChange={setItemFilter} />
         </div>
       </Card>
 

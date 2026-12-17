@@ -5,6 +5,7 @@ import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
+import vn.songdem.inventory.report.ItemFilter;
 import vn.songdem.inventory.report.ReportExporter;
 import vn.songdem.inventory.report.ReportService;
 import vn.songdem.inventory.report.ReportTable;
@@ -86,16 +87,24 @@ public class MiscController {
     public ReportTable report(@PathVariable String type,
                               @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
                               @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
-                              @RequestParam(required = false) String branchId) {
-        return reportService.build(type, from, to, currentUser.role(), currentUser.scope(branchId));
+                              @RequestParam(required = false) String branchId,
+                              @RequestParam(required = false) String categoryId,
+                              @RequestParam(required = false) String supplierId,
+                              @RequestParam(required = false) List<String> itemIds) {
+        return reportService.build(type, from, to, currentUser.role(), currentUser.scope(branchId),
+                ItemFilter.of(categoryId, supplierId, itemIds));
     }
 
     @GetMapping("/reports/{type}/export")
     public ResponseEntity<byte[]> export(@PathVariable String type, @RequestParam(defaultValue = "xlsx") String format,
                                          @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
                                          @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
-                                         @RequestParam(required = false) String branchId) {
-        return exportTable(reportService.build(type, from, to, currentUser.role(), currentUser.scope(branchId)), type, format);
+                                         @RequestParam(required = false) String branchId,
+                                         @RequestParam(required = false) String categoryId,
+                                         @RequestParam(required = false) String supplierId,
+                                         @RequestParam(required = false) List<String> itemIds) {
+        return exportTable(reportService.build(type, from, to, currentUser.role(), currentUser.scope(branchId),
+                ItemFilter.of(categoryId, supplierId, itemIds)), type, format);
     }
 
     private ResponseEntity<byte[]> exportTable(ReportTable t, String type, String format) {
@@ -113,8 +122,10 @@ public class MiscController {
     public ReportTable compare(@PathVariable String type, @RequestParam(defaultValue = "WEEK") String period,
                                @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date,
                                @RequestParam(required = false) String categoryId,
+                               @RequestParam(required = false) String supplierId,
+                               @RequestParam(required = false) List<String> itemIds,
                                @RequestParam(required = false) String branchId) {
-        return reportService.compare(type, period, date, categoryId, branchId);
+        return reportService.compare(type, period, date, ItemFilter.of(categoryId, supplierId, itemIds), branchId);
     }
 
     @GetMapping("/compare/{type}/export")
@@ -123,7 +134,9 @@ public class MiscController {
                                                 @RequestParam(defaultValue = "WEEK") String period,
                                                 @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date,
                                                 @RequestParam(required = false) String categoryId,
+                                                @RequestParam(required = false) String supplierId,
+                                                @RequestParam(required = false) List<String> itemIds,
                                                 @RequestParam(required = false) String branchId) {
-        return exportTable(reportService.compare(type, period, date, categoryId, branchId), type, format);
+        return exportTable(reportService.compare(type, period, date, ItemFilter.of(categoryId, supplierId, itemIds), branchId), type, format);
     }
 }

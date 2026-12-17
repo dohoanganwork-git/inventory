@@ -72,6 +72,9 @@ Riesling, Vistana, Junbuncha, Bundaberg, CD, USB Nàng Thơ, túi tote…), 8 nh
 | Nhân viên – Cơ sở 2 | `nhanvien2` | `songdem123` |
 | Kế toán (cả hai cơ sở) | `ketoan` | `songdem123` |
 
+Khi CSDL đã có dữ liệu mẫu, lúc khởi động backend tự **bổ sung** doanh số POS, phiếu nhập, thanh toán và một đợt kiểm kê từ ngày
+doanh số mới nhất đến ngày `SEED_EXTEND_TO` (mặc định 16/12/2026), không xóa dữ liệu cũ; để trống biến này để tắt.
+
 Tắt dữ liệu mẫu bằng biến môi trường `SEED_DATA=false` (khi đó cần tạo tài khoản Quản lý đầu tiên trực tiếp trong CSDL hoặc bật seed một lần rồi đổi mật khẩu).
 
 ## Chạy trên máy

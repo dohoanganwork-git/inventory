@@ -31,4 +31,8 @@ app:
     allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:[*],http://127.0.0.1:[*]}
   seed:
     enabled: ${SEED_DATA:true}
+    # Bổ sung dữ liệu mẫu (doanh số POS, nhập hàng, thanh toán, kiểm kê) vào CSDL đã có đến ngày này; để trống = tắt
+    extend-to: ${SEED_EXTEND_TO:2026-12-16}
+    # Chỉ dùng khi kiểm thử: coi ngày này là "hôm nay" khi tạo dữ liệu mẫu ban đầu
+    base-date: ${SEED_BASE_DATE:}
   timezone: Asia/Ho_Chi_Minh

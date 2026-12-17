@@ -16,6 +16,7 @@ import vn.songdem.inventory.dto.DebtDtos.PaymentRequest;
 import vn.songdem.inventory.dto.StockDtos.*;
 import vn.songdem.inventory.dto.StocktakeDtos.DecisionRequest;
 import vn.songdem.inventory.dto.StocktakeDtos.StocktakeDto;
+import vn.songdem.inventory.report.ItemFilter;
 import vn.songdem.inventory.report.ReportService;
 import vn.songdem.inventory.report.ReportTable;
 import vn.songdem.inventory.repository.BranchRepository;
@@ -254,7 +255,7 @@ class BusinessFlowTest {
         // Cơ sở 2: 2 hóa đơn, B có trong cả 2 (7 chai)
         salesService.importSales(csv("p2.csv", pos(d, "K1:B:3", "K2:B:4", "K2:A:1")), manager2);
 
-        ReportTable best = reportService.compare("so-sanh-ban-chay", "MONTH", d, null, null);
+        ReportTable best = reportService.compare("so-sanh-ban-chay", "MONTH", d, ItemFilter.NONE, null);
         var rowA = best.rows().stream().filter(r -> ((String) r.get("code")).equalsIgnoreCase("A" + suffix)).findFirst().orElseThrow();
         var rowB = best.rows().stream().filter(r -> ((String) r.get("code")).equalsIgnoreCase("B" + suffix)).findFirst().orElseThrow();
         assertThat(rowA.get("qty_CS1")).isEqualTo(5);
@@ -265,13 +266,38 @@ class BusinessFlowTest {
         assertThat(rowB.get("rank_CS2")).isEqualTo(1);
         assertThat(rowA.get("rank_CS2")).isEqualTo(2);
 
-        ReportTable rate = reportService.compare("ti-le-khach-mua", "MONTH", d, null, null);
+        ReportTable rate = reportService.compare("ti-le-khach-mua", "MONTH", d, ItemFilter.NONE, null);
         var rA = rate.rows().stream().filter(r -> ((String) r.get("code")).equalsIgnoreCase("A" + suffix)).findFirst().orElseThrow();
         assertThat(rA.get("inv_CS1")).isEqualTo(3);
         assertThat(rA.get("rate_CS1")).isEqualTo(75.0);
         assertThat(rA.get("rate_CS2")).isEqualTo(50.0);
         assertThat(rate.totals().get("inv_CS1")).isEqualTo(4);
         assertThat(rate.totals().get("inv_CS2")).isEqualTo(2);
+    }
+
+    @Test
+    void reportsFilterByItemSupplierAndCategory() {
+        receive("HDF-" + suffix, 20, 20);
+        LocalDate d = LocalDate.now().minusDays(1);
+        salesService.importSales(csv("pf.csv", pos(d, "F1:A:3", "F2:B:5", "F2:A:1")), manager);
+        ItemFilter onlyA = ItemFilter.of(null, null, List.of(itemA));
+        // Tồn kho: chỉ còn dòng của mặt hàng A, mô tả ghi điều kiện lọc
+        ReportTable stock = reportService.build("ton-kho", null, null, Role.MANAGER, cs1.getId(), onlyA);
+        assertThat(stock.rows()).hasSize(1);
+        assertThat(stock.subtitle()).contains("Lọc:").contains("A" + suffix.toUpperCase());
+        // Tiêu thụ: tổng số lượng chỉ của A (4), tỉ trọng 100%
+        ReportTable sold = reportService.build("tieu-thu", d.minusDays(1), d, Role.MANAGER, cs1.getId(), onlyA);
+        assertThat(sold.totals().get("quantity")).isEqualTo(4);
+        // Lọc theo nhà cung cấp khác → không còn mặt hàng nào; công nợ chỉ còn nhà cung cấp được chọn
+        String other = catalogService.createSupplier(new SupplierRequest("O" + suffix, "NCC khác", null, null, null, null, null,
+                "Chuyển khoản", null, null, null, null, null), null, manager).id();
+        assertThat(reportService.build("ton-kho", null, null, Role.MANAGER, cs1.getId(), ItemFilter.of(null, other, null)).rows()).isEmpty();
+        assertThat(reportService.build("cong-no", d.minusDays(5), d, Role.MANAGER, cs1.getId(), ItemFilter.of(null, other, null)).rows()).isEmpty();
+        assertThat(reportService.build("cong-no", d.minusDays(5), d, Role.MANAGER, cs1.getId(), ItemFilter.of(null, supplierId, null)).rows()).hasSize(1);
+        // So sánh: lọc mặt hàng nhưng tổng lượt khách vẫn tính mọi hóa đơn
+        ReportTable rate = reportService.compare("ti-le-khach-mua", "MONTH", d, onlyA, null);
+        assertThat(rate.rows()).hasSize(1);
+        assertThat(rate.totals().get("inv_CS1")).isEqualTo(2);
     }
 
     @Test
