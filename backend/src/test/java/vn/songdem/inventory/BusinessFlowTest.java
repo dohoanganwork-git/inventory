@@ -281,6 +281,15 @@ class BusinessFlowTest {
         assertThat(rA.get("rate_CS2")).isEqualTo(50.0);
         assertThat(rate.totals().get("inv_CS1")).isEqualTo(4);
         assertThat(rate.totals().get("inv_CS2")).isEqualTo(2);
+
+        // Quản lý Cơ sở 2: chỉ thấy cơ sở mình, kể cả khi gửi lên id Cơ sở 1
+        String cs2Id = manager2.getBranch().getId();
+        ReportTable own = reportService.compare("so-sanh-ban-chay", "MONTH", d, ItemFilter.NONE, null, cs2Id);
+        var oB = own.rows().stream().filter(r -> ((String) r.get("code")).equalsIgnoreCase("B" + suffix)).findFirst().orElseThrow();
+        assertThat(oB).containsEntry("qty_CS2", 7).doesNotContainKeys("qty_CS1", "diff", "total");
+        assertThat(own.title()).contains(manager2.getBranch().getName());
+        ReportTable ownRate = reportService.compare("ti-le-khach-mua", "MONTH", d, ItemFilter.NONE, cs1.getId(), cs2Id);
+        assertThat(ownRate.totals()).containsEntry("inv_CS2", 2).doesNotContainKey("inv_CS1");
     }
 
     @Test

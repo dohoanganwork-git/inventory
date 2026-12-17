@@ -4,7 +4,7 @@ import {
   AppstoreOutlined, BarChartOutlined, DashboardOutlined, DatabaseOutlined, DollarOutlined,
   ImportOutlined, ExportOutlined, LogoutOutlined, MenuFoldOutlined, MenuUnfoldOutlined, MenuOutlined, ShopOutlined,
   TagsOutlined, TeamOutlined, UserOutlined, WarningOutlined, AuditOutlined, KeyOutlined, ReconciliationOutlined,
-  SwapOutlined, EnvironmentOutlined,
+  SwapOutlined, EnvironmentOutlined, TrophyOutlined,
 } from '@ant-design/icons';
 import logoWhite from '../assets/logo-longwaits-white.png';
 import { useState } from 'react';
@@ -40,6 +40,7 @@ const NAV: NavGroup[] = [
   { group: 'Báo cáo', items: [
     { key: '/bao-cao', label: 'Báo cáo thống kê', icon: <BarChartOutlined />, roles: ['MANAGER', 'ACCOUNTANT'] },
     { key: '/so-sanh-co-so', label: 'So sánh 2 cơ sở', icon: <SwapOutlined />, roles: ['ACCOUNTANT'] },
+    { key: '/ban-chay-khach-mua', label: 'Bán chạy & tỉ lệ khách mua', icon: <TrophyOutlined />, roles: ['MANAGER'] },
   ] },
   { group: 'Hệ thống', items: [{ key: '/nguoi-dung', label: 'Tài khoản người dùng', icon: <TeamOutlined />, roles: ['MANAGER'] }] },
 ];

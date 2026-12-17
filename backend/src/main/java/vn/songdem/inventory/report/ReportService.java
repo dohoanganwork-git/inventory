@@ -549,15 +549,31 @@ public class ReportService {
 
     @Transactional(readOnly = true)
     public ReportTable compare(String type, String periodType, LocalDate anchor, ItemFilter filter, String branchId) {
+        return compare(type, periodType, anchor, filter, branchId, null);
+    }
+
+    /**
+     * @param onlyBranchId khác null (Quản lý): chỉ tính cơ sở này cho cả hai báo cáo,
+     *                     bỏ qua branchId gửi lên.
+     */
+    @Transactional(readOnly = true)
+    public ReportTable compare(String type, String periodType, LocalDate anchor, ItemFilter filter, String branchId,
+                               String onlyBranchId) {
         ItemFilter itemFilter = filter == null ? ItemFilter.NONE : filter;
         Period p = Period.of(periodType, anchor);
         if (p.from().isAfter(LocalDate.now())) throw ApiException.badRequest("Kỳ so sánh chưa bắt đầu");
         List<Branch> branches = branchRepository.findByActiveTrueOrderByCodeAsc();
+        if (onlyBranchId != null) {
+            branches = branches.stream().filter(b -> b.getId().equals(onlyBranchId)).toList();
+            if (branches.isEmpty()) throw ApiException.badRequest("Tài khoản chưa được gắn cơ sở");
+        }
+        String rateBranchId = onlyBranchId != null ? onlyBranchId : branchId;
+        List<Branch> allowed = branches;
         ReportTable t = switch (type) {
-            case "so-sanh-ban-chay" -> bestSellers(p, itemFilter, branches);
+            case "so-sanh-ban-chay" -> bestSellers(p, itemFilter, allowed);
             case "ti-le-khach-mua" -> {
-                List<Branch> chosen = branchId == null || branchId.isBlank() ? branches
-                        : branches.stream().filter(b -> b.getId().equals(branchId)).toList();
+                List<Branch> chosen = rateBranchId == null || rateBranchId.isBlank() ? allowed
+                        : allowed.stream().filter(b -> b.getId().equals(rateBranchId)).toList();
                 if (chosen.isEmpty()) throw ApiException.badRequest("Cơ sở không hợp lệ");
                 yield purchaseRate(p, itemFilter, chosen);
             }
@@ -602,7 +618,7 @@ public class ReportService {
         }
         boolean two = branches.size() == 2;
         if (two) cols.add(new Column("diff", "Chênh lệch (" + branches.get(0).getName() + " − " + branches.get(1).getName() + ")", "int"));
-        cols.add(new Column("total", "Tổng SL", "int"));
+        if (branches.size() > 1) cols.add(new Column("total", "Tổng SL", "int"));
 
         List<Map<String, Object>> rows = new ArrayList<>();
         Map<String, Integer> totalQty = new LinkedHashMap<>();
@@ -663,7 +679,13 @@ public class ReportService {
         extra.put("warnings", coverageWarnings(cov));
         extra.put("rankings", rankings);
         extra.put("noData", rows.isEmpty());
-        return new ReportTable("so-sanh-ban-chay", COMPARE_TYPES.get("so-sanh-ban-chay"),
+        if (branches.size() == 1) {
+            rows.forEach(r -> r.remove("total"));
+            totals.remove("total");
+        }
+        String title = branches.size() == 1 ? "Mặt hàng bán chạy – " + branches.get(0).getName()
+                : COMPARE_TYPES.get("so-sanh-ban-chay");
+        return new ReportTable("so-sanh-ban-chay", title,
                 p.label() + " · Xếp hạng theo số lượng bán từ doanh số POS đã nhập", cols, rows, totals, extra);
     }
 
@@ -719,7 +741,8 @@ public class ReportService {
         extra.put("branches", cov);
         extra.put("warnings", warnings);
         extra.put("noData", cov.stream().allMatch(c -> (int) c.get("invoiceCount") == 0));
-        return new ReportTable("ti-le-khach-mua", COMPARE_TYPES.get("ti-le-khach-mua"),
+        String rateTitle = COMPARE_TYPES.get("ti-le-khach-mua") + (branches.size() == 1 ? " – " + branches.get(0).getName() : "");
+        return new ReportTable("ti-le-khach-mua", rateTitle,
                 p.label() + " · Tỉ lệ khách mua = số hóa đơn có mặt hàng ÷ tổng số hóa đơn của cơ sở × 100%", cols, rows, totals, extra);
     }
 }

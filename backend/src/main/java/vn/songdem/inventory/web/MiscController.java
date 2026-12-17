@@ -5,6 +5,7 @@ import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
+import vn.songdem.inventory.domain.Role;
 import vn.songdem.inventory.report.ItemFilter;
 import vn.songdem.inventory.report.ReportExporter;
 import vn.songdem.inventory.report.ReportService;
@@ -119,20 +120,25 @@ public class MiscController {
                 "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", reportExporter.toExcel(t), false);
     }
 
-    // ----- UC_27, UC_28: So sánh giữa hai cơ sở (chỉ Kế toán – không gắn cơ sở nào) -----
+    // ----- UC_27, UC_28: Kế toán so sánh giữa hai cơ sở; Quản lý chỉ xem bán chạy / tỉ lệ khách mua của cơ sở mình -----
     @GetMapping("/compare/{type}")
-    @PreAuthorize("hasRole('ACCOUNTANT')")
+    @PreAuthorize("hasAnyRole('MANAGER','ACCOUNTANT')")
     public ReportTable compare(@PathVariable String type, @RequestParam(defaultValue = "WEEK") String period,
                                @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date,
                                @RequestParam(required = false) String categoryId,
                                @RequestParam(required = false) String supplierId,
                                @RequestParam(required = false) List<String> itemIds,
                                @RequestParam(required = false) String branchId) {
-        return reportService.compare(type, period, date, ItemFilter.of(categoryId, supplierId, itemIds), branchId);
+        return reportService.compare(type, period, date, ItemFilter.of(categoryId, supplierId, itemIds), branchId, ownBranch());
+    }
+
+    /** Quản lý: chỉ cơ sở của mình (bỏ qua cơ sở gửi lên). Kế toán: null = cả hai cơ sở. */
+    private String ownBranch() {
+        return currentUser.role() == Role.MANAGER ? currentUser.branchId() : null;
     }
 
     @GetMapping("/compare/{type}/export")
-    @PreAuthorize("hasRole('ACCOUNTANT')")
+    @PreAuthorize("hasAnyRole('MANAGER','ACCOUNTANT')")
     public ResponseEntity<byte[]> exportCompare(@PathVariable String type, @RequestParam(defaultValue = "xlsx") String format,
                                                 @RequestParam(defaultValue = "WEEK") String period,
                                                 @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date,
@@ -140,6 +146,6 @@ public class MiscController {
                                                 @RequestParam(required = false) String supplierId,
                                                 @RequestParam(required = false) List<String> itemIds,
                                                 @RequestParam(required = false) String branchId) {
-        return exportTable(reportService.compare(type, period, date, ItemFilter.of(categoryId, supplierId, itemIds), branchId), type, format);
+        return exportTable(reportService.compare(type, period, date, ItemFilter.of(categoryId, supplierId, itemIds), branchId, ownBranch()), type, format);
     }
 }

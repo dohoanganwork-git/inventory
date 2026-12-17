@@ -5,7 +5,7 @@ import { useMemo } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import PageHeader from '../components/PageHeader';
 import StatCard from '../components/StatCard';
-import { PairRankChart } from '../components/Charts';
+import { PairRankChart, RankChart } from '../components/Charts';
 import { useFetch } from '../utils/useFetch';
 import { download } from '../api/client';
 import type { ReportTable } from '../api/types';
@@ -28,9 +28,13 @@ const TABS = [
 
 const pct = (v: unknown) => (v === null || v === undefined ? '—' : `${Number(v).toLocaleString('vi-VN', { maximumFractionDigits: 1 })}%`);
 
-/** UC_27, UC_28 – So sánh mặt hàng bán chạy và tỉ lệ khách mua giữa hai cơ sở theo tuần / tháng. */
+/**
+ * UC_27, UC_28 – Kế toán: so sánh mặt hàng bán chạy và tỉ lệ khách mua giữa hai cơ sở theo tuần / tháng.
+ * Quản lý: cùng giao diện nhưng chỉ có số liệu cơ sở của mình (máy chủ tự giới hạn).
+ */
 export default function ComparePage() {
-  const { branches } = useAuth();
+  const { branches, user } = useAuth();
+  const single = !!user?.branch;
   const [params, setParams] = useSearchParams();
   const type = params.get('loai') ?? 'so-sanh-ban-chay';
   const period = (params.get('ky') ?? 'WEEK') as 'WEEK' | 'MONTH';
@@ -60,7 +64,7 @@ export default function ComparePage() {
   const query = {
     period, date: toIso(anchor), ...itemFilterParams(itemFilter),
     // branchId luôn được truyền để không bị thay bằng cơ sở đang xem ở thanh trên
-    branchId: type === 'ti-le-khach-mua' ? branchId : '',
+    branchId: type === 'ti-le-khach-mua' && !single ? branchId : '',
   };
   const { data: report, loading } = useFetch<ReportTable>(`/compare/${type}`, query);
 
@@ -93,6 +97,17 @@ export default function ComparePage() {
 
   const b1 = shownBranches[0];
   const b2 = shownBranches[1];
+  // Quản lý (một cơ sở): biểu đồ một chuỗi số liệu
+  const singleChart = useMemo(() => {
+    if (!ready || !single || !b1) return [];
+    const key = type === 'so-sanh-ban-chay' ? `qty_${b1.code}` : `rate_${b1.code}`;
+    return [...report!.rows]
+      .filter((r) => Number(r[key] ?? 0) > 0)
+      .sort((x, y) => Number(y[key] ?? 0) - Number(x[key] ?? 0))
+      .slice(0, 10)
+      .map((r) => ({ name: String(r.name), v: Number(r[key] ?? 0) }));
+  }, [ready, single, report, type, b1]);
+
   const chartData = useMemo(() => {
     if (!ready || !b1 || !b2) return [];
     const rows = [...report!.rows];
@@ -112,8 +127,10 @@ export default function ComparePage() {
 
   return (
     <>
-      <PageHeader title="So sánh 2 cơ sở"
-        subtitle="Xếp hạng mặt hàng bán chạy và tỉ lệ khách mua của Cơ sở 1 và Cơ sở 2 theo tuần hoặc tháng, từ doanh số POS đã nhập. Mỗi hóa đơn POS là một lượt khách."
+      <PageHeader title={single ? `Bán chạy & tỉ lệ khách mua · ${user!.branch!.name}` : 'So sánh 2 cơ sở'}
+        subtitle={single
+          ? `Xếp hạng mặt hàng bán chạy và tỉ lệ khách mua của ${user!.branch!.name} theo tuần hoặc tháng, từ doanh số POS đã nhập. Mỗi hóa đơn POS là một lượt khách.`
+          : 'Xếp hạng mặt hàng bán chạy và tỉ lệ khách mua của Cơ sở 1 và Cơ sở 2 theo tuần hoặc tháng, từ doanh số POS đã nhập. Mỗi hóa đơn POS là một lượt khách.'}
         extra={<>
           <Button icon={<FileExcelOutlined />} onClick={() => exportFile('xlsx')}>Xuất Excel</Button>
           <Button icon={<FilePdfOutlined />} onClick={() => exportFile('pdf')}>Xuất PDF</Button>
@@ -131,7 +148,7 @@ export default function ComparePage() {
               ? `Tuần ${v.startOf('week').format('DD/MM')} – ${v.endOf('week').format('DD/MM/YYYY')}`
               : `Tháng ${v.format('MM/YYYY')}`)}
             onChange={(v) => v && set('ngay', toIso(v))} style={{ minWidth: 230 }} />
-          {type === 'ti-le-khach-mua' && (
+          {type === 'ti-le-khach-mua' && !single && (
             <Select value={branchId} onChange={(v) => set('coSo', v || undefined)} style={{ minWidth: 160 }}
               options={[{ value: '', label: 'Cả hai cơ sở' }, ...branches.map((b) => ({ value: b.id, label: b.name }))]} />
           )}
@@ -146,14 +163,14 @@ export default function ComparePage() {
         <>
           <Row gutter={[16, 16]} style={{ marginBottom: 16 }}>
             {cov.map((c, i) => (
-              <Col xs={24} sm={12} lg={6} key={c.id}>
+              <Col xs={24} sm={12} lg={single ? 12 : 6} key={c.id}>
                 <StatCard title={`${c.name} · số ngày đã nhập`} tone={c.importedDays < c.expectedDays ? 'warning' : 'info'}
                   value={<><span className={`series-dot s${i + 1}`} />{c.importedDays}/{c.expectedDays} ngày</>}
                   hint={`Kỳ ${c.periodDays} ngày · tính đến hôm qua`} />
               </Col>
             ))}
             {cov.map((c, i) => (
-              <Col xs={24} sm={12} lg={6} key={`inv-${c.id}`}>
+              <Col xs={24} sm={12} lg={single ? 12 : 6} key={`inv-${c.id}`}>
                 <StatCard title={`${c.name} · tổng lượt khách`} value={<><span className={`series-dot s${i + 1}`} />{fmtNumber(c.invoiceCount)}</>}
                   hint="số hóa đơn POS trong kỳ" />
               </Col>
@@ -161,7 +178,7 @@ export default function ComparePage() {
           </Row>
 
           {(ex.warnings ?? []).length > 0 && (
-            <Alert type="warning" showIcon style={{ marginBottom: 16 }} message="Kỳ chưa đủ dữ liệu – so sánh cần cân nhắc số ngày đã nhập của mỗi cơ sở"
+            <Alert type="warning" showIcon style={{ marginBottom: 16 }} message={single ? 'Kỳ chưa đủ dữ liệu – số liệu chỉ tính trên các ngày đã nhập doanh số POS' : 'Kỳ chưa đủ dữ liệu – so sánh cần cân nhắc số ngày đã nhập của mỗi cơ sở'}
               description={<ul style={{ margin: 0, paddingLeft: 18 }}>{ex.warnings!.map((w) => <li key={w}>{w}</li>)}</ul>} />
           )}
 
@@ -169,7 +186,17 @@ export default function ComparePage() {
             <Card className="section-card"><Empty description={`Chưa có doanh số POS của cơ sở nào trong ${ex.period?.label ?? 'kỳ đã chọn'}`} /></Card>
           ) : (
             <>
-              {(type === 'so-sanh-ban-chay' || rateBoth) && b1 && b2 && (
+              {single && b1 && (
+                <Card className="section-card" style={{ marginBottom: 16 }}
+                  title={type === 'so-sanh-ban-chay' ? 'Top 10 mặt hàng bán chạy – số lượng bán' : 'Top 10 mặt hàng có tỉ lệ khách mua cao nhất (%)'}
+                  extra={<span className="muted small">{ex.period?.label}</span>}>
+                  <RankChart data={singleChart} labelKey="name" valueKey="v"
+                    valueLabel={type === 'so-sanh-ban-chay' ? 'SL bán' : 'Tỉ lệ khách mua'}
+                    format={type === 'so-sanh-ban-chay' ? undefined : (v) => `${v.toLocaleString('vi-VN', { maximumFractionDigits: 1 })}%`} />
+                </Card>
+              )}
+
+              {!single && (type === 'so-sanh-ban-chay' || rateBoth) && b1 && b2 && (
                 <Card className="section-card" style={{ marginBottom: 16 }}
                   title={type === 'so-sanh-ban-chay' ? 'Top 10 mặt hàng bán chạy (tổng hai cơ sở) – số lượng bán' : 'Top 10 mặt hàng có tỉ lệ khách mua cao nhất (%)'}
                   extra={<span className="muted small">{ex.period?.label}</span>}>
@@ -179,7 +206,7 @@ export default function ComparePage() {
                 </Card>
               )}
 
-              {type === 'so-sanh-ban-chay' && (
+              {type === 'so-sanh-ban-chay' && !single && (
                 <Row gutter={[16, 16]} style={{ marginBottom: 16 }}>
                   {cov.map((c, i) => (
                     <Col xs={24} lg={12} key={c.id}>
@@ -200,9 +227,11 @@ export default function ComparePage() {
               )}
 
               <Card className="section-card"
-                title={type === 'so-sanh-ban-chay' ? 'So sánh số lượng bán từng mặt hàng giữa hai cơ sở' : 'Tỉ lệ khách mua theo mặt hàng'}
+                title={type === 'so-sanh-ban-chay'
+                  ? (single ? 'Xếp hạng số lượng bán từng mặt hàng' : 'So sánh số lượng bán từng mặt hàng giữa hai cơ sở')
+                  : 'Tỉ lệ khách mua theo mặt hàng'}
                 extra={<Tooltip title={type === 'so-sanh-ban-chay'
-                  ? 'Các mặt hàng cùng số lượng bán được xếp đồng hạng. Chênh lệch = SL Cơ sở 1 − SL Cơ sở 2.'
+                  ? (single ? 'Các mặt hàng cùng số lượng bán được xếp đồng hạng.' : 'Các mặt hàng cùng số lượng bán được xếp đồng hạng. Chênh lệch = SL Cơ sở 1 − SL Cơ sở 2.')
                   : 'Tỉ lệ khách mua = số hóa đơn có mặt hàng ÷ tổng số hóa đơn của cơ sở × 100%. Mỗi hóa đơn chỉ đếm một lần dù mua nhiều.'}>
                   <span className="muted small"><InfoCircleOutlined /> {report!.subtitle.split(' · ').slice(1).join(' · ')}</span></Tooltip>}>
                 <Table rowKey="code" loading={loading} dataSource={report!.rows} columns={columns} size="small"
