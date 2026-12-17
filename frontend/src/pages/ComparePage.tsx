@@ -1,14 +1,16 @@
 import { Alert, Button, Card, Col, DatePicker, Empty, Row, Segmented, Select, Skeleton, Table, Tabs, Tag, Tooltip } from 'antd';
-import { FileExcelOutlined, FilePdfOutlined, TrophyOutlined, TeamOutlined, InfoCircleOutlined } from '@ant-design/icons';
+import { FileExcelOutlined, FilePdfOutlined, TrophyOutlined, TeamOutlined, InfoCircleOutlined, SettingOutlined } from '@ant-design/icons';
 import dayjs, { type Dayjs } from 'dayjs';
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import PageHeader from '../components/PageHeader';
 import StatCard from '../components/StatCard';
 import { PairRankChart, RankChart } from '../components/Charts';
 import { useFetch } from '../utils/useFetch';
 import { download } from '../api/client';
-import type { ReportTable } from '../api/types';
+import type { Item, ReportTable } from '../api/types';
+import ThresholdModal from '../components/ThresholdModal';
+import { StockStatusTag } from '../components/StatusTags';
 import { fmtNumber, toIso } from '../utils/format';
 import { useAuth } from '../auth/AuthContext';
 import { cell } from './ReportsPage';
@@ -67,13 +69,19 @@ export default function ComparePage() {
     branchId: type === 'ti-le-khach-mua' && !single ? branchId : '',
   };
   const { data: report, loading } = useFetch<ReportTable>(`/compare/${type}`, query);
+  // Quản lý: tồn kho và mốc cảnh báo hiện tại của cơ sở mình để chỉnh ngay trên bảng
+  const { data: items, reload: reloadItems } = useFetch<Item[]>(single ? '/items' : null, { active: true });
+  const itemByCode = useMemo(() => new Map((items ?? []).map((i) => [i.code, i])), [items]);
+  const [editing, setEditing] = useState<{ item: Item; row: Row } | null>(null);
 
   const ex = (report?.extra ?? {}) as { branches?: Coverage[]; warnings?: string[]; rankings?: Record<string, RankRow[]>; noData?: boolean; period?: { label: string } };
   const cov = ex.branches ?? [];
   const shownBranches = cov.length ? cov : branches.map((b) => ({ ...b, importedDays: 0, expectedDays: 0, periodDays: 0, missingDates: [], invoiceCount: 0 }));
   const ready = report && report.key === type;
+  const b1 = shownBranches[0];
+  const b2 = shownBranches[1];
 
-  const columns = useMemo(() => (report?.columns ?? []).map((c) => {
+  const baseColumns = useMemo(() => (report?.columns ?? []).map((c) => {
     const numeric = ['int', 'money', 'percent'].includes(c.type);
     const isRank = c.key.startsWith('rank_');
     const isDiff = c.key === 'diff' || c.key === 'rateDiff';
@@ -95,8 +103,44 @@ export default function ComparePage() {
     };
   }), [report]);
 
-  const b1 = shownBranches[0];
-  const b2 = shownBranches[1];
+  // Quản lý: thêm cột tồn kho, mốc cảnh báo, tồn tối đa và nút sửa mốc bên cạnh từng mặt hàng
+  const stockOf = (r: Row) => itemByCode.get(String(r.code));
+  const columns = useMemo(() => (!single ? baseColumns : [
+    ...baseColumns,
+    {
+      title: 'Tồn hiện tại', key: 'stock', width: 165, align: 'right' as const,
+      render: (_: unknown, r: Row) => {
+        const i = stockOf(r);
+        return i ? <span style={{ whiteSpace: 'nowrap' }}><b>{fmtNumber(i.currentStock)}</b> <StockStatusTag status={i.stockStatus} stock={i.currentStock} /></span> : <span className="muted">—</span>;
+      },
+      sorter: (a: Row, b: Row) => (stockOf(a)?.currentStock ?? -1) - (stockOf(b)?.currentStock ?? -1),
+    },
+    {
+      title: <Tooltip title="Mốc tồn thấp / Mức tồn tối đa tại cơ sở">Mốc / Tối đa</Tooltip>, key: 'threshold', width: 190,
+      render: (_: unknown, r: Row) => {
+        const i = stockOf(r);
+        if (!i) return null;
+        return <span style={{ whiteSpace: 'nowrap' }}>
+          <span style={{ display: 'inline-block', minWidth: 62 }}>{i.minStock} / {i.maxStock ?? '—'}</span>
+          <Button size="small" icon={<SettingOutlined />} onClick={() => setEditing({ item: i, row: r })}>Sửa mốc</Button>
+        </span>;
+      },
+    },
+  ]), [baseColumns, single, itemByCode]);
+
+  // Gợi ý trong hộp thoại: lượng bán trong kỳ và trung bình mỗi ngày đã nhập doanh số
+  const editInfo = (() => {
+    if (!editing || !b1) return undefined;
+    const days = b1.importedDays || 0;
+    if (type === 'so-sanh-ban-chay') {
+      const q = Number(editing.row[`qty_${b1.code}`] ?? 0);
+      return <>{ex.period?.label}: bán <b>{fmtNumber(q)} {editing.item.unit.toLowerCase()}</b>
+        {days > 0 && <> trong {days} ngày có doanh số, trung bình <b>{(q / days).toLocaleString('vi-VN', { maximumFractionDigits: 1 })}</b>/ngày</>}
+        {editing.row[`rank_${b1.code}`] ? <> · hạng #{String(editing.row[`rank_${b1.code}`])}</> : null}. Tồn hiện tại: <b>{fmtNumber(editing.item.currentStock)}</b>.</>;
+    }
+    return <>{ex.period?.label}: có trong <b>{fmtNumber(Number(editing.row[`inv_${b1.code}`] ?? 0))}</b> hóa đơn, tỉ lệ khách mua <b>{pct(editing.row[`rate_${b1.code}`])}</b>. Tồn hiện tại: <b>{fmtNumber(editing.item.currentStock)}</b>.</>;
+  })();
+
   // Quản lý (một cơ sở): biểu đồ một chuỗi số liệu
   const singleChart = useMemo(() => {
     if (!ready || !single || !b1) return [];
@@ -252,6 +296,7 @@ export default function ComparePage() {
           )}
         </>
       )}
+      <ThresholdModal item={editing?.item ?? null} info={editInfo} onClose={() => setEditing(null)} onSaved={reloadItems} />
     </>
   );
 }

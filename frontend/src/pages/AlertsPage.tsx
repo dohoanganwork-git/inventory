@@ -1,4 +1,4 @@
-import { Button, Card, Col, Form, Input, InputNumber, Modal, Row, Space, Table, Tabs, Tag, Tooltip } from 'antd';
+import { Button, Card, Col, Input, Row, Space, Table, Tabs, Tag, Tooltip } from 'antd';
 import { ImportOutlined, PhoneOutlined, SettingOutlined, WarningOutlined, SearchOutlined } from '@ant-design/icons';
 import { useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
@@ -6,9 +6,8 @@ import PageHeader from '../components/PageHeader';
 import StatCard from '../components/StatCard';
 import { StockStatusTag } from '../components/StatusTags';
 import { useFetch } from '../utils/useFetch';
-import { api, showError } from '../api/client';
 import type { Alerts, Item, Supplier } from '../api/types';
-import { ui } from '../utils/globals';
+import ThresholdModal from '../components/ThresholdModal';
 import { normalize } from '../utils/format';
 import { useAuth } from '../auth/AuthContext';
 
@@ -23,20 +22,7 @@ export default function AlertsPage() {
   const { data: items, reload: reloadItems } = useFetch<Item[]>(isManager ? '/items' : null, { active: true });
   const [editing, setEditing] = useState<Item | null>(null);
   const [q, setQ] = useState('');
-  const [form] = Form.useForm();
   const phone = (id?: string) => suppliers?.find((s) => s.id === id)?.phone;
-
-  const saveThreshold = async () => {
-    const v = await form.validateFields().catch(() => null);
-    if (!v) return;
-    try {
-      await api.patch(`/items/${editing!.id}/threshold`, v);
-      ui.message.success('Đã cập nhật mốc cảnh báo');
-      setEditing(null);
-      reload();
-      reloadItems();
-    } catch (e) { showError(e); }
-  };
 
   const suggested = (i: Item) => Math.max(0, (i.maxStock ?? i.minStock * 3) - i.currentStock);
   const restock = (i: Item) => nav(`/phieu-nhap/tao?supplierId=${i.supplier?.id ?? ''}&itemId=${i.id}`);
@@ -52,7 +38,7 @@ export default function AlertsPage() {
       title: 'Thao tác', width: 120, render: (_: unknown, r: Item) => (
         <Space>
           {!isManager && <Button size="small" type="primary" icon={<ImportOutlined />} onClick={() => restock(r)}>Nhập thêm</Button>}
-          {isManager && <Button size="small" icon={<SettingOutlined />} onClick={() => { setEditing(r); form.setFieldsValue({ minStock: r.minStock, maxStock: r.maxStock }); }}>Mốc</Button>}
+          {isManager && <Button size="small" icon={<SettingOutlined />} onClick={() => setEditing(r)}>Mốc</Button>}
         </Space>
       ),
     },
@@ -76,7 +62,7 @@ export default function AlertsPage() {
             { title: 'Mức tối đa', dataIndex: 'maxStock', align: 'right', width: 120 },
             { title: 'Vượt', width: 100, align: 'right', render: (_, r) => <Tag color="purple">+{r.currentStock - (r.maxStock ?? 0)}</Tag> },
             { title: 'Gợi ý', render: () => <span className="muted">Ưu tiên tư vấn khách chọn sản phẩm này, tạm dừng đặt thêm</span> },
-            ...(isManager ? [{ title: '', width: 90, render: (_: unknown, r: Item) => <Button size="small" icon={<SettingOutlined />} onClick={() => { setEditing(r); form.setFieldsValue({ minStock: r.minStock, maxStock: r.maxStock }); }}>Mốc</Button> }] : []),
+            ...(isManager ? [{ title: '', width: 90, render: (_: unknown, r: Item) => <Button size="small" icon={<SettingOutlined />} onClick={() => setEditing(r)}>Mốc</Button> }] : []),
           ]} />
       ),
     },
@@ -94,7 +80,7 @@ export default function AlertsPage() {
               { title: 'Mốc tồn thấp', dataIndex: 'minStock', align: 'right', width: 120 },
               { title: 'Mức tối đa', dataIndex: 'maxStock', align: 'right', width: 120, render: (v) => v ?? '—' },
               { title: 'Trạng thái', width: 130, render: (_, r) => <StockStatusTag status={r.stockStatus} stock={r.currentStock} /> },
-              { title: '', width: 110, render: (_, r) => <Button size="small" icon={<SettingOutlined />} onClick={() => { setEditing(r); form.setFieldsValue({ minStock: r.minStock, maxStock: r.maxStock }); }}>Sửa mốc</Button> },
+              { title: '', width: 110, render: (_, r) => <Button size="small" icon={<SettingOutlined />} onClick={() => setEditing(r)}>Sửa mốc</Button> },
             ]} />
         </>
       ),
@@ -112,15 +98,7 @@ export default function AlertsPage() {
       <Card className="section-card">
         <Tabs activeKey={tab} onChange={(k) => setParams({ tab: k })} items={tabs} />
       </Card>
-      <Modal open={!!editing} title={`Mốc cảnh báo – ${editing?.name ?? ''}`} onOk={saveThreshold} onCancel={() => setEditing(null)} okText="Lưu" cancelText="Hủy" destroyOnHidden>
-        <Form form={form} layout="vertical">
-          <Row gutter={12}>
-            <Col span={12}><Form.Item name="minStock" label="Mốc tồn thấp" rules={[{ required: true, message: 'Nhập mốc' }, { type: 'number', min: 0, message: 'Không được nhỏ hơn 0' }]}
-              extra="Cảnh báo khi tồn ≤ mốc này"><InputNumber min={0} style={{ width: '100%' }} /></Form.Item></Col>
-            <Col span={12}><Form.Item name="maxStock" label="Mức tồn tối đa" extra="Để trống nếu không giới hạn"><InputNumber min={0} style={{ width: '100%' }} /></Form.Item></Col>
-          </Row>
-        </Form>
-      </Modal>
+      <ThresholdModal item={editing} onClose={() => setEditing(null)} onSaved={() => { reload(); reloadItems(); }} />
     </>
   );
 }
