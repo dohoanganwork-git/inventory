@@ -49,9 +49,9 @@ export default function AlertsPage() {
     { title: 'Nhà cung cấp', width: 230, render: (_: unknown, r: Item) => <>{r.supplier?.name ?? '—'}{phone(r.supplier?.id) && <div className="small"><a href={`tel:${phone(r.supplier?.id)}`}><PhoneOutlined /> {phone(r.supplier?.id)}</a></div>}</> },
     { title: 'Trạng thái', width: 120, render: (_: unknown, r: Item) => <StockStatusTag status={r.stockStatus} stock={r.currentStock} /> },
     {
-      title: 'Thao tác', width: isManager ? 200 : 120, render: (_: unknown, r: Item) => (
+      title: 'Thao tác', width: 120, render: (_: unknown, r: Item) => (
         <Space>
-          <Button size="small" type="primary" icon={<ImportOutlined />} onClick={() => restock(r)}>Nhập thêm</Button>
+          {!isManager && <Button size="small" type="primary" icon={<ImportOutlined />} onClick={() => restock(r)}>Nhập thêm</Button>}
           {isManager && <Button size="small" icon={<SettingOutlined />} onClick={() => { setEditing(r); form.setFieldsValue({ minStock: r.minStock, maxStock: r.maxStock }); }}>Mốc</Button>}
         </Space>
       ),

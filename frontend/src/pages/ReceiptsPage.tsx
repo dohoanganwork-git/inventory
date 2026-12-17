@@ -30,7 +30,7 @@ export default function ReceiptsPage() {
   return (
     <>
       <PageHeader title={`Phiếu nhập hàng · ${bf.label}`} subtitle="Mỗi phiếu nhập làm tăng tồn kho và tự động tạo công nợ với nhà cung cấp (mặc định thanh toán sau)"
-        extra={hasRole('STAFF', 'MANAGER') && <Button type="primary" icon={<PlusOutlined />} onClick={() => nav('/phieu-nhap/tao')}>Tạo phiếu nhập</Button>} />
+        extra={hasRole('STAFF') && <Button type="primary" icon={<PlusOutlined />} onClick={() => nav('/phieu-nhap/tao')}>Tạo phiếu nhập</Button>} />
       <Card className="section-card">
         <div className="filter-bar">
           {bf.filter}

@@ -55,7 +55,7 @@ export default function DashboardPage() {
         </div>
         <Space wrap>
           {bf.filter}
-          {hasRole('STAFF', 'MANAGER') && <Button type="primary" icon={<ImportOutlined />} onClick={() => nav('/phieu-nhap/tao')}>Tạo phiếu nhập</Button>}
+          {hasRole('STAFF') && <Button type="primary" icon={<ImportOutlined />} onClick={() => nav('/phieu-nhap/tao')}>Tạo phiếu nhập</Button>}
           {hasRole('MANAGER') && <Button icon={<ExportOutlined />} onClick={() => nav('/phieu-xuat/nhap-pos')}>Nhập doanh số POS</Button>}
           {hasRole('STAFF') && <Button icon={<AuditOutlined />} onClick={() => nav('/kiem-ke')}>Kiểm kê</Button>}
           {hasRole('ACCOUNTANT') && <Button type="primary" icon={<DollarOutlined />} onClick={() => nav('/cong-no')}>Thanh toán công nợ</Button>}
@@ -146,7 +146,7 @@ export default function DashboardPage() {
                 { title: 'Tồn', dataIndex: 'currentStock', align: 'right', width: 70, render: (v, r) => <b>{v} <span className="muted small">{r.unit}</span></b> },
                 { title: 'Mốc', dataIndex: 'minStock', align: 'right', width: 60 },
                 { title: 'Trạng thái', width: 120, render: (_, r) => <StockStatusTag status={r.stockStatus} stock={r.currentStock} /> },
-                ...(hasRole('STAFF', 'MANAGER') ? [{
+                ...(hasRole('STAFF') ? [{
                   title: '', width: 90, render: (_: unknown, r: Item) => (
                     <Button size="small" onClick={() => nav(`/phieu-nhap/tao?supplierId=${r.supplier?.id ?? ''}&itemId=${r.id}`)}>Nhập thêm</Button>),
                 }] : []),

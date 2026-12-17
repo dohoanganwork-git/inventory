@@ -53,7 +53,7 @@ public class StockController {
     }
 
     @PostMapping(value = "/receipts", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
-    @PreAuthorize("hasAnyRole('STAFF','MANAGER')")
+    @PreAuthorize("hasRole('STAFF')") // Chỉ Nhân viên lập phiếu nhập; Quản lý xem, sửa, hủy phiếu
     public ReceiptDto createReceipt(@Valid @RequestPart("data") ReceiptRequest req,
                                     @RequestPart(value = "invoiceFile", required = false) MultipartFile invoiceFile) {
         return receiptService.create(req, invoiceFile, currentUser.get());

@@ -116,9 +116,9 @@ public class MiscController {
                 "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", reportExporter.toExcel(t), false);
     }
 
-    // ----- UC_27, UC_28: So sánh giữa hai cơ sở (Quản lý, Kế toán; dùng dữ liệu cả hai cơ sở) -----
+    // ----- UC_27, UC_28: So sánh giữa hai cơ sở (chỉ Kế toán – không gắn cơ sở nào) -----
     @GetMapping("/compare/{type}")
-    @PreAuthorize("hasAnyRole('MANAGER','ACCOUNTANT')")
+    @PreAuthorize("hasRole('ACCOUNTANT')")
     public ReportTable compare(@PathVariable String type, @RequestParam(defaultValue = "WEEK") String period,
                                @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date,
                                @RequestParam(required = false) String categoryId,
@@ -129,7 +129,7 @@ public class MiscController {
     }
 
     @GetMapping("/compare/{type}/export")
-    @PreAuthorize("hasAnyRole('MANAGER','ACCOUNTANT')")
+    @PreAuthorize("hasRole('ACCOUNTANT')")
     public ResponseEntity<byte[]> exportCompare(@PathVariable String type, @RequestParam(defaultValue = "xlsx") String format,
                                                 @RequestParam(defaultValue = "WEEK") String period,
                                                 @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date,

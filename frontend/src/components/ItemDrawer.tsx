@@ -22,7 +22,7 @@ export default function ItemDrawer({ itemId, onClose }: { itemId: string | null;
 
   return (
     <Drawer open={!!itemId} onClose={onClose} width={Math.min(860, window.innerWidth)} title={shown?.name ?? 'Chi tiết mặt hàng'}
-      extra={shown && hasRole('STAFF', 'MANAGER') && (
+      extra={shown && hasRole('STAFF') && (
         <Button type="primary" icon={<ImportOutlined />} onClick={() => nav(`/phieu-nhap/tao?supplierId=${shown.supplier?.id ?? ''}&itemId=${shown.id}`)}>Nhập thêm</Button>
       )}>
       {shown && (

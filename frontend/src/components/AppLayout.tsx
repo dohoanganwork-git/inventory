@@ -39,7 +39,7 @@ const NAV: NavGroup[] = [
   ] },
   { group: 'Báo cáo', items: [
     { key: '/bao-cao', label: 'Báo cáo thống kê', icon: <BarChartOutlined /> },
-    { key: '/so-sanh-co-so', label: 'So sánh 2 cơ sở', icon: <SwapOutlined />, roles: ['MANAGER', 'ACCOUNTANT'] },
+    { key: '/so-sanh-co-so', label: 'So sánh 2 cơ sở', icon: <SwapOutlined />, roles: ['ACCOUNTANT'] },
   ] },
   { group: 'Hệ thống', items: [{ key: '/nguoi-dung', label: 'Tài khoản người dùng', icon: <TeamOutlined />, roles: ['MANAGER'] }] },
 ];
