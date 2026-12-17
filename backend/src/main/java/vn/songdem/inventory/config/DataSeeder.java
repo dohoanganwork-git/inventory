@@ -22,6 +22,9 @@ import vn.songdem.inventory.dto.StockDtos.ReceiptLineRequest;
 import vn.songdem.inventory.dto.StockDtos.ReceiptRequest;
 import vn.songdem.inventory.dto.StocktakeDtos.DecisionRequest;
 import vn.songdem.inventory.dto.StocktakeDtos.StocktakeDto;
+import vn.songdem.inventory.dto.StocktakeDtos.StocktakeLineDto;
+import vn.songdem.inventory.dto.DebtDtos.DebtReconDto;
+import vn.songdem.inventory.dto.DebtDtos.DebtReconLineDto;
 import vn.songdem.inventory.repository.*;
 import vn.songdem.inventory.service.*;
 import vn.songdem.inventory.util.BytesMultipartFile;
@@ -51,6 +54,8 @@ public class DataSeeder implements CommandLineRunner {
     private final ItemRepository itemRepository;
     private final SupplierRepository supplierRepository;
     private final SalesExportRepository salesRepository;
+    private final StocktakeRepository stocktakeRepository;
+    private final DebtReconciliationRepository debtReconRepository;
     private final PasswordEncoder passwordEncoder;
     private final CatalogService catalogService;
     private final ReceiptService receiptService;
@@ -139,19 +144,30 @@ public class DataSeeder implements CommandLineRunner {
 
     /**
      * Bổ sung dữ liệu cho CSDL đã có (không xóa gì): từ ngày sau ngày doanh số POS mới nhất của mỗi cơ sở đến
-     * {@code app.seed.extend-to} – nhập hàng khi chạm mốc, doanh số POS theo hóa đơn, thanh toán và một đợt kiểm kê.
-     * Chạy một lần: khi doanh số đã đủ đến ngày đó thì không làm gì.
+     * {@code app.seed.extend-to} – nhập hàng khi chạm mốc, doanh số POS theo hóa đơn, thanh toán và một đợt kiểm kê;
+     * sau đó hoàn tất dữ liệu cũ còn dang dở (đợt kiểm kê đang chờ, kỳ đối soát đang mở, công nợ cũ đã quá hạn).
+     * Mỗi thao tác lỗi chỉ được bỏ qua và ghi nhật ký, không làm dừng ứng dụng.
+     * Chạy một lần: khi doanh số của cả hai cơ sở đã đủ đến ngày đó thì không làm gì.
      */
     private void extendIfNeeded() {
-        if (extendTo == null || extendTo.isBlank()) return;
+        if (extendTo == null || extendTo.isBlank()) {
+            log.info("Bổ sung dữ liệu mẫu: đã tắt (SEED_EXTEND_TO để trống).");
+            return;
+        }
         LocalDate until = LocalDate.parse(extendTo.trim());
         if (until.isAfter(LocalDate.now())) until = LocalDate.now();
         Optional<Branch> b1 = branchRepository.findByCodeIgnoreCase("CS1"), b2 = branchRepository.findByCodeIgnoreCase("CS2");
-        if (b1.isEmpty() || b2.isEmpty()) return;
-        LocalDate last1 = salesRepository.findLatestSalesDate(b1.get().getId()).orElse(null);
-        LocalDate last2 = salesRepository.findLatestSalesDate(b2.get().getId()).orElse(null);
-        if (last1 == null || last2 == null) return; // chưa có dữ liệu mẫu ban đầu
-        if (!last1.isBefore(until) && !last2.isBefore(until)) return;
+        if (b1.isEmpty() || b2.isEmpty()) {
+            log.info("Bổ sung dữ liệu mẫu: bỏ qua vì không tìm thấy cơ sở CS1/CS2.");
+            return;
+        }
+        LocalDate last1 = salesRepository.findLatestSalesDate(b1.get().getId()).orElse(until.minusDays(35));
+        LocalDate last2 = salesRepository.findLatestSalesDate(b2.get().getId()).orElse(until.minusDays(35));
+        log.info("Bổ sung dữ liệu mẫu: doanh số POS hiện có đến {} (Cơ sở 1), {} (Cơ sở 2); đích {}.", fmt(last1), fmt(last2), fmt(until));
+        if (!last1.isBefore(until) && !last2.isBefore(until)) {
+            log.info("Bổ sung dữ liệu mẫu: dữ liệu đã đủ, không cần bổ sung.");
+            return;
+        }
 
         // Nạp lại danh mục mẫu từ CSDL (bỏ qua mặt hàng đã bị xóa khỏi danh mục hoặc ngừng sử dụng)
         for (ItemSeed sd : ITEMS) {
@@ -161,12 +177,17 @@ public class DataSeeder implements CommandLineRunner {
             });
             supplierRepository.findByCodeIgnoreCase(sd.sup()).ifPresent(x -> supplierIds.put(sd.sup(), x.getId()));
         }
-        if (seeds.isEmpty()) return;
+        // Mặt hàng có nhà cung cấp không còn trong danh mục thì không nhập bổ sung được
+        seeds.values().removeIf(sd -> !supplierIds.containsKey(sd.sup()));
+        if (seeds.isEmpty()) {
+            log.info("Bổ sung dữ liệu mẫu: bỏ qua vì không còn mặt hàng mẫu nào đang sử dụng.");
+            return;
+        }
         User accountant = actor("ketoan", Role.ACCOUNTANT, null);
         Site s1 = site1(b1.get(), actor("quanly", Role.MANAGER, b1.get()), actor("nhanvien", Role.STAFF, b1.get()));
         Site s2 = site2(b2.get(), actor("quanly2", Role.MANAGER, b2.get()), actor("nhanvien2", Role.STAFF, b2.get()));
         if (accountant == null || s1.manager() == null || s1.staff() == null || s2.manager() == null || s2.staff() == null) {
-            log.warn("Không bổ sung dữ liệu mẫu: thiếu tài khoản Quản lý/Nhân viên/Kế toán đang hoạt động.");
+            log.warn("Bổ sung dữ liệu mẫu: bỏ qua vì thiếu tài khoản Quản lý/Nhân viên/Kế toán đang hoạt động cho mỗi cơ sở.");
             return;
         }
         log.info("Đang bổ sung dữ liệu mẫu đến ngày {}...", fmt(until));
@@ -174,30 +195,110 @@ public class DataSeeder implements CommandLineRunner {
         DateTimeFormatter ymd = DateTimeFormatter.ofPattern("yyMMdd");
         Set<String> latePayers = Set.of("VANGNK", "HNCIDER");
         List<ReceiptDto> newReceipts = new ArrayList<>();
+        int[] salesDays = {0};
         LocalDate stocktakeDay = until.minusDays(6);
         LocalDate first = (last1.isBefore(last2) ? last1 : last2).plusDays(1);
+        // Đợt kiểm kê cũ còn mở được duyệt trước (không chặn doanh số những ngày sau) để có thể kiểm kê định kỳ mới
+        finishOpenStocktakes(s1, last1.plusDays(1));
+        finishOpenStocktakes(s2, last2.plusDays(1));
         for (LocalDate d = first; !d.isAfter(until); d = d.plusDays(1)) {
             final LocalDate day = d;
             for (Site site : List.of(s1, s2)) {
                 LocalDate last = site == s1 ? last1 : last2;
                 if (!day.isAfter(last)) continue;
                 String tag = "-BS" + day.format(ymd) + site.branch().getCode().substring(site.branch().getCode().length() - 1);
-                restock(site, day, newReceipts, sup -> sup.substring(0, 2) + tag);
+                safely("nhập hàng " + fmt(day), () -> restock(site, day, newReceipts, sup -> sup.substring(0, 2) + tag));
                 if (day.equals(stocktakeDay)) extensionStocktake(site, day);
-                sales(site, day, site == s1 && day.equals(until.minusDays(2)) && seeds.containsKey("RIESLING") ? "RIESLING" : null);
+                String over = site == s1 && day.equals(until.minusDays(2)) && seeds.containsKey("RIESLING") ? "RIESLING" : null;
+                if (safely("doanh số POS " + site.branch().getName() + " " + fmt(day), () -> sales(site, day, over))) salesDays[0]++;
             }
             for (ReceiptDto r : newReceipts) {
                 if (r.receiptDate().equals(day.minusDays(14)) && !latePayers.contains(r.supplier().code())) {
-                    pay(accountant, r, r.totalAmount(), day);
+                    safely("thanh toán " + r.code(), () -> pay(accountant, r, r.totalAmount(), day));
                 }
             }
         }
+        completeOldData(until, List.of(s1, s2), accountant);
         // Thông báo phát sinh trong lúc bổ sung coi như đã đọc
         var created = notificationRepository.findAll().stream()
                 .filter(n -> n.getCreatedAt() != null && !n.getCreatedAt().isBefore(startedAt)).toList();
         created.forEach(n -> n.setRead(true));
         notificationRepository.saveAll(created);
-        log.info("Đã bổ sung dữ liệu mẫu đến ngày {} ({} phiếu nhập mới).", fmt(until), newReceipts.size());
+        log.info("Đã bổ sung dữ liệu mẫu đến ngày {}: {} ngày doanh số POS, {} phiếu nhập mới.", fmt(until), salesDays[0], newReceipts.size());
+    }
+
+    /** Chạy một bước của phần bổ sung dữ liệu; lỗi chỉ ghi nhật ký rồi đi tiếp. */
+    private boolean safely(String what, Runnable step) {
+        try {
+            step.run();
+            return true;
+        } catch (RuntimeException e) {
+            log.warn("Bổ sung dữ liệu mẫu – bỏ qua {}: {}", what, e.getMessage());
+            return false;
+        }
+    }
+
+    /**
+     * Hoàn tất dữ liệu cũ còn dang dở: duyệt các đợt kiểm kê đang chờ (kể cả đợt đang chờ kiểm kê lại),
+     * ghi chú và hoàn tất các kỳ đối soát công nợ đang mở, thanh toán các phiếu nhập cũ đã quá hạn.
+     */
+    private void completeOldData(LocalDate until, List<Site> sites, User accountant) {
+        // 1. Đợt kiểm kê còn mở
+        for (Site site : sites) finishOpenStocktakes(site, until);
+        // 2. Kỳ đối soát công nợ đang xử lý
+        for (DebtReconciliation dr : debtReconRepository.findAllWithSupplier()) {
+            if (dr.getStatus() != Enums.DebtReconStatus.IN_PROGRESS) continue;
+            safely("hoàn tất kỳ đối soát " + dr.getCode(), () -> {
+                DebtReconDto d = reconService.get(dr.getId());
+                for (DebtReconLineDto l : d.lines()) {
+                    if (!"MATCHED".equals(l.result()) && (l.note() == null || l.note().isBlank())) {
+                        reconService.updateLineNote(d.id(), l.id(), "Đã đối chiếu với nhà cung cấp, thống nhất theo chứng từ gốc", accountant);
+                    }
+                }
+                reconService.complete(d.id(), "Đã xử lý toàn bộ chênh lệch với nhà cung cấp", accountant);
+            });
+        }
+        // 3. Công nợ cũ: thanh toán các phiếu nhập trước kỳ 3 tuần gần nhất (phiếu mới vẫn còn nợ trong hạn)
+        LocalDate cutoff = until.minusDays(21);
+        int paid = 0;
+        for (ReceiptDto r : receiptService.list(new ReceiptService.ReceiptFilter(null, null, cutoff, null, null, "ACTIVE", null, null, true), true)) {
+            if (r.remainingAmount() == null || r.remainingAmount().signum() <= 0) continue;
+            LocalDate due = r.dueDate() != null ? r.dueDate() : r.receiptDate().plusDays(14);
+            LocalDate payDay = due.isAfter(until) ? until : due.isBefore(r.receiptDate()) ? r.receiptDate() : due;
+            boolean ok = safely("thanh toán công nợ cũ " + r.code(), () -> pay(accountant, r, r.remainingAmount(), payDay));
+            if (!ok && !payDay.equals(until)) ok = safely("thanh toán công nợ cũ " + r.code(), () -> pay(accountant, r, r.remainingAmount(), until));
+            if (ok) paid++;
+        }
+        log.info("Hoàn tất dữ liệu cũ: đã thanh toán {} phiếu nhập cũ.", paid);
+    }
+
+    /** Duyệt các đợt kiểm kê còn mở của cơ sở có ngày kiểm kê không sau {@code maxDate}. */
+    private void finishOpenStocktakes(Site site, LocalDate maxDate) {
+        for (Stocktake st : stocktakeRepository.findByBranchIdAndStatusIn(site.branch().getId(),
+                EnumSet.of(Enums.StocktakeStatus.PENDING_REVIEW, Enums.StocktakeStatus.RECOUNT_REQUESTED))) {
+            if (st.getStocktakeDate().isAfter(maxDate)) continue;
+            safely("hoàn tất đợt kiểm kê " + st.getCode(), () -> finishStocktake(st.getId(), site));
+        }
+    }
+
+    /** Duyệt một đợt kiểm kê đang mở; đợt đang chờ kiểm kê lại thì gửi lại số đếm khớp sổ sách trước. */
+    private void finishStocktake(String id, Site site) {
+        StocktakeDto st = stocktakeService.get(id, null);
+        if ("RECOUNT_REQUESTED".equals(st.status())) {
+            StringBuilder csv = new StringBuilder("Mã hàng,Số lượng thực tế\n");
+            for (StocktakeLineDto l : st.lines()) {
+                if ("RECOUNT".equals(l.decision())) {
+                    csv.append(l.item().code()).append(',').append(Math.max(0, l.bookQty() - l.damagedQty())).append('\n');
+                }
+            }
+            st = stocktakeService.resubmit(id, new BytesMultipartFile("countFile", "kiem-ke-lai.csv", "text/csv",
+                    csv.toString().getBytes(StandardCharsets.UTF_8)), null, site.staff());
+        }
+        if ("PENDING_REVIEW".equals(st.status())) {
+            List<String> lines = new ArrayList<>();
+            stocktakeService.get(id, null).lines().stream().filter(StocktakeLineDto::needsDecision).forEach(l -> lines.add(l.id()));
+            stocktakeService.decide(id, new DecisionRequest(lines, List.of(), "Đã kiểm tra lại, đồng ý điều chỉnh theo số thực tế"), site.manager());
+        }
     }
 
     /** Kiểm kê định kỳ khi bổ sung dữ liệu: chênh lệch nhỏ, Quản lý đồng ý điều chỉnh. Bỏ qua nếu cơ sở đang có đợt mở. */
